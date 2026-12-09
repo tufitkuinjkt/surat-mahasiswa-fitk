@@ -51,11 +51,11 @@ export default function Navbar() {
           onClick={() => handleNav("home")}
           className="flex items-center gap-2.5 sm:gap-3 text-left group focus:outline-none min-w-0"
         >
-          <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-white border border-brand-200 p-1 shadow-sm flex items-center justify-center shrink-0">
+          <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-white border border-brand-200 p-0.5 shadow-sm flex items-center justify-center shrink-0 overflow-hidden">
             <img
-              src="/images/uin_logo.png"
-              alt="Logo UIN FITK"
-              className="w-full h-full object-contain"
+              src="/images/logo_fitk.jpg"
+              alt="Logo FITK UIN Jakarta"
+              className="w-full h-full object-contain rounded-lg"
               onError={(e) => {
                 e.currentTarget.style.display = "none";
               }}

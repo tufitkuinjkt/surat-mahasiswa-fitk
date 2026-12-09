@@ -66,7 +66,7 @@ export default function HomePage() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 pb-14 lg:pt-12 lg:pb-16">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
             {/* Hero Left Copy */}
-            <FadeUp className="lg:col-span-6 space-y-5">
+            <FadeUp className="lg:col-span-5 space-y-5">
               <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-white/90 border border-brand-200/80 text-[11px] font-bold tracking-wider uppercase text-brand-700 shadow-sm">
                 <Sparkles className="w-3.5 h-3.5 text-brand-600" />
                 <span>Unggul, Profesional, Kompetitif</span>
@@ -108,13 +108,13 @@ export default function HomePage() {
               initial={{ opacity: 0.92, scale: 0.98 }}
               animate={{ opacity: 1, scale: 1 }}
               transition={{ duration: 0.25, ease: "easeOut" }}
-              className="lg:col-span-6 relative"
+              className="lg:col-span-7 relative"
             >
-              <div className="relative rounded-2xl overflow-hidden border border-white shadow-soft bg-gradient-to-br from-[#e7f7fa] to-[#f4fbfd] p-2">
+              <div className="relative rounded-2xl overflow-hidden border border-white shadow-soft bg-white p-2">
                 <img
                   src="/images/banner_surat_fitk.jpg"
                   alt="Banner Surat Mahasiswa FITK UIN Jakarta"
-                  className="w-full h-64 sm:h-80 lg:h-[340px] object-cover rounded-xl"
+                  className="w-full h-auto block rounded-xl object-contain"
                 />
                 <div className="px-4 py-3 mt-2 bg-white/95 rounded-xl border border-brand-100 flex items-center justify-between gap-3">
                   <div>
