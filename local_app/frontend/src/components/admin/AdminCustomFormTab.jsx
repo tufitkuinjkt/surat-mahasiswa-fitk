@@ -59,6 +59,7 @@ export default function AdminCustomFormTab() {
   const [selectedId, setSelectedId] = useState(null);
   const [draft, setDraft] = useState(null);
   const [subTab, setSubTab] = useState("general");
+  const [emailMode, setEmailMode] = useState("APPROVED");
   const [saving, setSaving] = useState(false);
 
   // Create New Letter Modal
@@ -908,24 +909,81 @@ export default function AdminCustomFormTab() {
                   />
                 </FieldLabel>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <FieldLabel label="Subjek Email Notifikasi (Diterima)">
-                    <Input
-                      value={draft.email_subject_approved || ""}
-                      onChange={(e) =>
-                        setDraft((p) => ({ ...p, email_subject_approved: e.target.value }))
-                      }
-                    />
-                  </FieldLabel>
-                  <FieldLabel label="Isi Email Notifikasi (Diterima)">
-                    <Textarea
-                      value={draft.email_body_approved || ""}
-                      onChange={(e) =>
-                        setDraft((p) => ({ ...p, email_body_approved: e.target.value }))
-                      }
-                    />
-                  </FieldLabel>
-                </div>
+                {(() => {
+                  const emailKeyMap = {
+                    APPROVED: {
+                      subj: "email_subject_approved",
+                      body: "email_body_approved",
+                      label: "1. Diterima (Surat Terbit)",
+                      defaultSubj: `[Terbit] ${draft.nama_surat} - {{Nomor Ajuan}}`,
+                      defaultBody:
+                        "Yth. {{Nama Lengkap}},\n\nSurat Anda telah terbit.\nNomor Surat: {{Nomor Surat}}\nLink PDF: {{Link PDF}}\nView Surat: {{Link View Surat}}",
+                    },
+                    REVISION: {
+                      subj: "email_subject_revision",
+                      body: "email_body_revision",
+                      label: "2. Revisi (Minta Perbaikan)",
+                      defaultSubj: `[Revisi] ${draft.nama_surat} - {{Nomor Ajuan}}`,
+                      defaultBody:
+                        "Yth. {{Nama Lengkap}},\n\nPengajuan {{Nomor Ajuan}} memerlukan perbaikan dengan catatan:\n{{Catatan}}\n\nSilakan perbaiki melalui menu Riwayat Saya.",
+                    },
+                    REJECTED: {
+                      subj: "email_subject_rejected",
+                      body: "email_body_rejected",
+                      label: "3. Ditolak (Pengajuan Ditolak)",
+                      defaultSubj: `[Ditolak] ${draft.nama_surat} - {{Nomor Ajuan}}`,
+                      defaultBody:
+                        "Yth. {{Nama Lengkap}},\n\nMohon maaf, pengajuan {{Nomor Ajuan}} ditolak dengan alasan:\n{{Catatan}}",
+                    },
+                  };
+                  const emCfg = emailKeyMap[emailMode] || emailKeyMap.APPROVED;
+                  return (
+                    <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                          <div className="text-xs font-extrabold text-slate-900">
+                            Pengaturan Template Email Notifikasi (3 Status)
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            Pilih status di dropdown untuk mengatur subjek &amp; isi email masing-masing.
+                          </div>
+                        </div>
+                        <div className="w-full sm:w-64">
+                          <Select value={emailMode} onChange={(e) => setEmailMode(e.target.value)}>
+                            <option value="APPROVED">1. Diterima (Surat Terbit)</option>
+                            <option value="REVISION">2. Revisi (Minta Perbaikan)</option>
+                            <option value="REJECTED">3. Ditolak</option>
+                          </Select>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <FieldLabel label={`Subjek Email (${emCfg.label})`}>
+                          <Input
+                            placeholder={emCfg.defaultSubj}
+                            value={draft[emCfg.subj] || ""}
+                            onChange={(e) =>
+                              setDraft((p) => ({ ...p, [emCfg.subj]: e.target.value }))
+                            }
+                          />
+                        </FieldLabel>
+                        <FieldLabel
+                          label={`Isi Email (${emCfg.label})`}
+                          hint="Placeholder: {{Nama Lengkap}}, {{NIM Mahasiswa}}, {{Nomor Ajuan}}, {{Nomor Surat}}, {{Link PDF}}, {{Link View Surat}}, {{Catatan}}"
+                        >
+                          <Textarea
+                            rows={4}
+                            placeholder={emCfg.defaultBody}
+                            value={draft[emCfg.body] || ""}
+                            onChange={(e) =>
+                              setDraft((p) => ({ ...p, [emCfg.body]: e.target.value }))
+                            }
+                          />
+                        </FieldLabel>
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
             )}
           </Card>
@@ -1190,7 +1248,7 @@ export default function AdminCustomFormTab() {
 
                   {uiKind === "PILIHAN" && (
                     <div className="p-4 rounded-2xl bg-[#f6fbfc] border border-brand-100 space-y-3">
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
                         <FieldLabel label="Model Pilihan">
                           <Select
                             value={fieldModal.field.sub_type || "DROPDOWN"}
@@ -1219,6 +1277,22 @@ export default function AdminCustomFormTab() {
                           >
                             <option value="MASTER">Dari Master Data (Custom Database)</option>
                             <option value="CUSTOM">Buat Sendiri (Manual)</option>
+                          </Select>
+                        </FieldLabel>
+                        <FieldLabel label="Ketentuan Tulisan Pilihan">
+                          <Select
+                            value={fieldModal.field.text_case || "NONE"}
+                            onChange={(e) =>
+                              setFieldModal((p) => ({
+                                ...p,
+                                field: { ...p.field, text_case: e.target.value },
+                              }))
+                            }
+                          >
+                            <option value="NONE">Berdasarkan Sistem (Asli)</option>
+                            <option value="UPPER">BESAR SEMUA (UPPERCASE)</option>
+                            <option value="TITLE">Besar Awal Kata (Kecuali Singkatan)</option>
+                            <option value="LOWER">kecil semua (lowercase)</option>
                           </Select>
                         </FieldLabel>
                       </div>
@@ -1483,15 +1557,26 @@ export default function AdminCustomFormTab() {
                           )}
 
                           {colKind === "PILIHAN" && (
-                            <FieldLabel label="Model Pilihan">
-                              <Select
-                                value={c.sub_type || "DROPDOWN"}
-                                onChange={(e) => updateCol({ sub_type: e.target.value })}
-                              >
-                                <option value="DROPDOWN">Dropdown</option>
-                                <option value="CASCADE">Cascade Master</option>
-                                <option value="RADIO">Single Choice (Radio)</option>
-                              </Select>
+                            <FieldLabel label="Model &amp; Tulisan Pilihan">
+                              <div className="grid grid-cols-2 gap-2">
+                                <Select
+                                  value={c.sub_type || "DROPDOWN"}
+                                  onChange={(e) => updateCol({ sub_type: e.target.value })}
+                                >
+                                  <option value="DROPDOWN">Dropdown</option>
+                                  <option value="CASCADE">Cascade Master</option>
+                                  <option value="RADIO">Single Choice (Radio)</option>
+                                </Select>
+                                <Select
+                                  value={c.text_case || "NONE"}
+                                  onChange={(e) => updateCol({ text_case: e.target.value })}
+                                >
+                                  <option value="NONE">Berdasarkan Sistem</option>
+                                  <option value="UPPER">BESAR SEMUA</option>
+                                  <option value="TITLE">Besar Awal (Kec. Singkatan)</option>
+                                  <option value="LOWER">kecil semua</option>
+                                </Select>
+                              </div>
                             </FieldLabel>
                           )}
                         </div>

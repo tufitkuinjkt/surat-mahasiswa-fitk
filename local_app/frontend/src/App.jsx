@@ -16,10 +16,10 @@ import AdminPage from "./pages/AdminPage";
 import PublicSuratPage from "./pages/PublicSuratPage";
 
 function AppShell() {
-  const { user, route, booting, apiBusy, toasts, removeToast } = useApp();
+  const { user, route, booting, authPending, apiBusy, toasts, removeToast } = useApp();
 
   const renderPage = () => {
-    if (booting) {
+    if (booting || authPending) {
       return (
         <div className="max-w-7xl mx-auto px-4 py-20 flex flex-col items-center justify-center gap-3 text-center">
           <div className="w-12 h-12 rounded-2xl bg-brand-50 border border-brand-200 flex items-center justify-center text-brand-600 shadow-sm">

@@ -85,14 +85,42 @@ function safeFsName_(val, maxLen) {
   return cleaned.slice(0, limit).trim() || "item";
 }
 
+const ACRONYM_WORDS_SET = {
+  FITK: 1, UIN: 1, PGMI: 1, PIAUD: 1, PAUD: 1, PBA: 1, PBI: 1, PBSI: 1, PMTK: 1, PBIO: 1, PKIM: 1, PFIS: 1,
+  MPI: 1, PAI: 1, TBIN: 1, TMTK: 1, IPS: 1, IPA: 1, PPKN: 1, BK: 1, SD: 1, SMP: 1, SMA: 1, SMK: 1, MA: 1,
+  MTS: 1, MI: 1, RA: 1, TK: 1, S1: 1, S2: 1, S3: 1, D3: 1, D4: 1, SK: 1, SKL: 1, KRS: 1, KHS: 1, KTM: 1,
+  KTP: 1, KK: 1, SIM: 1, STNK: 1, NIM: 1, NIP: 1, NIDN: 1, IPK: 1, TU: 1, LPDP: 1, BAZNAS: 1, BUMN: 1,
+  PNS: 1, ASN: 1, PPPK: 1, BPJS: 1, NPWP: 1, RI: 1, DKI: 1, DIY: 1, NTB: 1, NTT: 1, JKT: 1, PP: 1, UU: 1,
+  PT: 1, CV: 1, RS: 1, RSUD: 1, BRI: 1, BNI: 1, BSI: 1, BTN: 1, BEM: 1, DEMA: 1, SEMA: 1, HMPS: 1, UKM: 1,
+  KKN: 1, PLP: 1, PPL: 1, PPG: 1, PKL: 1, TOEFL: 1, IELTS: 1, TOAFL: 1, PKH: 1, KIP: 1, RUU: 1, SOP: 1,
+  SKPI: 1, LSM: 1, BKKBN: 1, PEMDA: 1, II: 1, III: 1, IV: 1, VI: 1, VII: 1, VIII: 1, IX: 1, XI: 1, XII: 1,
+  XIII: 1, XIV: 1, XV: 1, XVI: 1, XVII: 1, XVIII: 1, XIX: 1, XX: 1,
+};
+
 function applyTextCase_(val, mode) {
   const s = String(val || "").trim();
   if (mode === "UPPER") return s.toUpperCase();
   if (mode === "LOWER") return s.toLowerCase();
   if (mode === "TITLE") {
-    return s.replace(/\S+/g, (w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase());
+    const hasLower = /[a-z]/.test(s);
+    return s.replace(/\S+/g, (tok) => {
+      const m = tok.match(/^([^A-Za-z0-9]*)([A-Za-z0-9]+)([^A-Za-z0-9]*)$/);
+      if (!m) return tok.charAt(0).toUpperCase() + tok.slice(1).toLowerCase();
+      const lead = m[1], core = m[2], trail = m[3];
+      const upCore = core.toUpperCase();
+      if (ACRONYM_WORDS_SET[upCore]) return `${lead}${upCore}${trail}`;
+      if (hasLower && core.length >= 2 && core.length <= 6 && core === upCore) return `${lead}${upCore}${trail}`;
+      if (lead === "(" && trail === ")" && core.length >= 2 && core.length <= 6 && core === upCore) return `${lead}${upCore}${trail}`;
+      return `${lead}${core.charAt(0).toUpperCase()}${core.slice(1).toLowerCase()}${trail}`;
+    });
   }
   return s;
+}
+
+function formatNomorUrut_(urut, digits) {
+  const d = Number(digits || 0);
+  const raw = String(urut);
+  return d > 1 ? raw.padStart(d, "0") : raw;
 }
 
 function sha256Hex_(input) {

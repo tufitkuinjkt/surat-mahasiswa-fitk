@@ -574,10 +574,12 @@ function finalizeAndPublishLetter_(subId, letter, baseUrl, verifiedByEmail) {
       setSetting_("nomor_induk_last", String(nextUrut));
     }
 
+    const digitsCfg = Number(getSetting_("nomor_surat_digits", "0") || 0);
+    const nomorUrutFmt = formatNomorUrut_(nextUrut, digitsCfg);
     const nomorSuratResmi = String(
       letter.nomor_surat_pattern || "B-{{NOMOR}}/F1/KM.01.3/{{BULAN_ROMAWI}}/{{TAHUN}}"
     )
-      .split("{{NOMOR}}").join(String(nextUrut))
+      .split("{{NOMOR}}").join(nomorUrutFmt)
       .split("{{BULAN_ROMAWI}}").join(dtInfo.bulanRomawi)
       .split("{{BULAN_ANGKA}}").join(dtInfo.bulan2Digit)
       .split("{{TAHUN}}").join(dtInfo.tahun);

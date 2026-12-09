@@ -1,12 +1,17 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import {
   apiRequest,
+  clearAuthSession,
   getAuthToken,
   getBootstrapCached,
+  getCachedUser,
   invalidateBootstrapCache,
+  isSessionIdleExpired,
   setAuthToken,
   setBootstrapCached,
+  setCachedUser,
   subscribeApiLoading,
+  touchUserActivity,
 } from "../lib/api";
 
 const AppContext = createContext(null);
@@ -22,8 +27,32 @@ function parseUrlRoute() {
   };
 }
 
+function getInitialSessionUser() {
+  const tok = getAuthToken();
+  if (!tok) return null;
+  if (isSessionIdleExpired()) {
+    clearAuthSession();
+    return null;
+  }
+  touchUserActivity();
+  return getCachedUser();
+}
+
 export function AppProvider({ children }) {
-  const [user, setUser] = useState(null);
+  const [user, _setUserState] = useState(getInitialSessionUser);
+  const [authPending, setAuthPending] = useState(
+    () => Boolean(getAuthToken()) && !getInitialSessionUser()
+  );
+  const lastTouchRef = useRef(Date.now());
+  const setUser = useCallback((u) => {
+    _setUserState(u);
+    if (u) {
+      setCachedUser(u);
+      touchUserActivity();
+    } else {
+      setCachedUser(null);
+    }
+  }, []);
   const [letters, setLetters] = useState([]);
   const [masters, setMasters] = useState({
     prodi: [],
@@ -65,6 +94,7 @@ export function AppProvider({ children }) {
       if (params[k]) url.searchParams.set(k, params[k]);
       else url.searchParams.delete(k);
     });
+    if (page !== "admin") url.searchParams.delete("tab");
     window.history.pushState({}, "", url);
     setRoute({
       page: page || "home",
@@ -97,18 +127,37 @@ export function AppProvider({ children }) {
     const tok = getAuthToken();
     if (!tok) {
       setUser(null);
+      setAuthPending(false);
+      return null;
+    }
+    if (isSessionIdleExpired()) {
+      clearAuthSession();
+      setUser(null);
+      setAuthPending(false);
       return null;
     }
     try {
-      const me = await apiRequest("/api/auth/me");
+      const me = await apiRequest("/api/auth/me", { silent: Boolean(getCachedUser()) });
       setUser(me.user);
       return me.user;
-    } catch (_) {
-      setAuthToken("");
-      setUser(null);
+    } catch (err) {
+      const msg = String(err?.message || "").toLowerCase();
+      if (
+        msg.includes("401") ||
+        msg.includes("403") ||
+        msg.includes("unauthorized") ||
+        msg.includes("sesi") ||
+        msg.includes("token") ||
+        msg.includes("nonaktif")
+      ) {
+        clearAuthSession();
+        setUser(null);
+      }
       return null;
+    } finally {
+      setAuthPending(false);
     }
-  }, []);
+  }, [setUser]);
 
   useEffect(() => {
     const onPop = () => setRoute(parseUrlRoute());
@@ -140,17 +189,43 @@ export function AppProvider({ children }) {
     })();
   }, [refreshPublicData, refreshAuth]);
 
-  const logout = useCallback(async () => {
-    try {
-      await apiRequest("/api/auth/logout", { method: "POST" });
-    } catch (_) {
-      // Ignore
-    }
-    setAuthToken("");
-    setUser(null);
-    toast("Anda telah keluar dari sesi.");
-    navigate("home");
-  }, [navigate, toast]);
+  const logout = useCallback(
+    async (reasonMsg = "Anda telah keluar dari sesi.") => {
+      try {
+        await apiRequest("/api/auth/logout", { method: "POST", silent: true });
+      } catch (_) {
+        // Ignore
+      }
+      clearAuthSession();
+      setUser(null);
+      toast(reasonMsg, reasonMsg.includes("aktivitas") ? "warn" : "ok");
+      navigate("home");
+    },
+    [navigate, setUser, toast]
+  );
+
+  // Track real user activity & auto-logout after 5 minutes of inactivity
+  useEffect(() => {
+    if (!user) return;
+    const onActivity = () => {
+      const now = Date.now();
+      if (now - lastTouchRef.current >= 10000) {
+        lastTouchRef.current = now;
+        touchUserActivity(now);
+      }
+    };
+    const evs = ["pointerdown", "keydown", "mousemove", "scroll", "touchstart"];
+    evs.forEach((ev) => window.addEventListener(ev, onActivity, { passive: true }));
+    const timer = setInterval(() => {
+      if (isSessionIdleExpired()) {
+        logout("Sesi berakhir karena tidak ada aktivitas lebih dari 5 menit.");
+      }
+    }, 10000);
+    return () => {
+      evs.forEach((ev) => window.removeEventListener(ev, onActivity));
+      clearInterval(timer);
+    };
+  }, [user, logout]);
 
   const openLetterForm = useCallback(
     (letter, reviseSub = null) => {
@@ -193,6 +268,7 @@ export function AppProvider({ children }) {
         route,
         navigate,
         booting,
+        authPending,
         toasts,
         toast,
         removeToast,

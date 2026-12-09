@@ -4,7 +4,7 @@ import { useApp } from "../../context/AppContext";
 import { apiRequest } from "../../lib/api";
 import Card from "../ui/Card";
 import Button from "../ui/Button";
-import { FieldLabel, Input } from "../ui/Input";
+import { FieldLabel, Input, Select } from "../ui/Input";
 
 const ROMAN_M = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII"];
 
@@ -13,6 +13,7 @@ export default function AdminSettingsTab() {
   const [form, setForm] = useState({
     portal_base_url: "https://surat-mahasiswa-fitk.pages.dev",
     nomor_induk_last: 227,
+    nomor_surat_digits: 0,
     last_nomor_surat_resmi: "",
     nomor_surat_pattern_default: "B-{{NOMOR}}/F1/KM.01.3/{{BULAN_ROMAWI}}/{{TAHUN}}",
     next_nomor_surat_preview: "",
@@ -30,6 +31,7 @@ export default function AdminSettingsTab() {
           ...d.settings,
           portal_base_url: d.settings.portal_base_url || "https://surat-mahasiswa-fitk.pages.dev",
           nomor_induk_last: d.settings.nomor_induk_last ?? 227,
+          nomor_surat_digits: Number(d.settings.nomor_surat_digits ?? 0),
           nomor_surat_pattern_default:
             d.settings.nomor_surat_pattern_default ||
             "B-{{NOMOR}}/F1/KM.01.3/{{BULAN_ROMAWI}}/{{TAHUN}}",
@@ -55,6 +57,7 @@ export default function AdminSettingsTab() {
         body: {
           portal_base_url: String(form.portal_base_url || "").trim().replace(/\/$/, ""),
           nomor_induk_last: Math.max(0, parseInt(form.nomor_induk_last, 10) || 0),
+          nomor_surat_digits: Math.max(0, parseInt(form.nomor_surat_digits, 10) || 0),
           nomor_surat_pattern_default: String(form.nomor_surat_pattern_default || "").trim(),
         },
       });
@@ -92,6 +95,8 @@ export default function AdminSettingsTab() {
 
   const now = new Date();
   const nextNum = Math.max(0, parseInt(form.nomor_induk_last, 10) || 0) + 1;
+  const digitsCfg = Math.max(0, parseInt(form.nomor_surat_digits, 10) || 0);
+  const nextNumFormatted = digitsCfg > 1 ? String(nextNum).padStart(digitsCfg, "0") : String(nextNum);
   const bulR = ROMAN_M[now.getMonth() + 1] || "XII";
   const bul2 = String(now.getMonth() + 1).padStart(2, "0");
   const thn = String(now.getFullYear());
@@ -99,7 +104,7 @@ export default function AdminSettingsTab() {
     form.nomor_surat_pattern_default || "B-{{NOMOR}}/F1/KM.01.3/{{BULAN_ROMAWI}}/{{TAHUN}}"
   )
     .split("{{NOMOR}}")
-    .join(String(nextNum))
+    .join(nextNumFormatted)
     .split("{{BULAN_ROMAWI}}")
     .join(bulR)
     .split("{{BULAN_ANGKA}}")
@@ -174,10 +179,10 @@ export default function AdminSettingsTab() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
             <FieldLabel
               label="Nomor Induk Terakhir Saat Ini"
-              hint={`Nomor urut berikutnya: ${nextNum}`}
+              hint={`Nomor urut berikutnya: ${nextNumFormatted}`}
               required
             >
               <Input
@@ -187,6 +192,23 @@ export default function AdminSettingsTab() {
                 onChange={(e) => setForm((p) => ({ ...p, nomor_induk_last: e.target.value }))}
                 required
               />
+            </FieldLabel>
+            <FieldLabel
+              label="Pengaturan Digit Nomor"
+              hint="Misal 3 digit: urut 1 menjadi 001"
+            >
+              <Select
+                value={String(form.nomor_surat_digits ?? 0)}
+                onChange={(e) =>
+                  setForm((p) => ({ ...p, nomor_surat_digits: parseInt(e.target.value, 10) || 0 }))
+                }
+              >
+                <option value="0">Tanpa Nol Depan (1, 2, 228)</option>
+                <option value="2">2 Digit (01, 02, ...)</option>
+                <option value="3">3 Digit (001, 002, ...)</option>
+                <option value="4">4 Digit (0001, 0002, ...)</option>
+                <option value="5">5 Digit (00001, 00002, ...)</option>
+              </Select>
             </FieldLabel>
             <FieldLabel label="Pola Default Terusan Nomor Surat">
               <Input

@@ -470,14 +470,41 @@ def run_all_tests() -> dict:
         _, lt_del = cli.request("POST", "/api/admin/letters", {"kode": "TEMP-DEL", "nama_surat": "Surat Sementara"}, 201)
         cli.request("DELETE", f"/api/admin/letters/{lt_del['id']}", expect_status=200)
 
+        # Test Abbreviation-aware Title Case
+        assert server.apply_text_case("PENDIDIKAN GURU MADRASAH IBTIDAIYAH (PGMI)", "TITLE") == "Pendidikan Guru Madrasah Ibtidaiyah (PGMI)"
+        assert server.apply_text_case("beasiswa baznas ri", "TITLE") == "Beasiswa BAZNAS RI"
+        assert server.apply_text_case("fakultas ABC dan prodi pgmi", "TITLE") == "Fakultas ABC Dan Prodi PGMI"
+
         cli.request("PUT", "/api/admin/settings", {
             "portal_base_url": "https://portal-baru.fitk.uinjkt.ac.id",
             "nomor_induk_last": 0,
+            "nomor_surat_digits": 3,
         }, 200)
         _, cfg_chk = cli.request("GET", "/api/admin/settings", expect_status=200)
         assert cfg_chk["settings"]["nomor_induk_last"] == 0
+        assert cfg_chk["settings"]["nomor_surat_digits"] == 3
         assert cfg_chk["settings"]["portal_base_url"] == "https://portal-baru.fitk.uinjkt.ac.id"
-        assert "B-1/" in cfg_chk["settings"]["next_nomor_surat_preview"]
+        assert "B-001/" in cfg_chk["settings"]["next_nomor_surat_preview"]
+
+        # Submit one more auto-approve letter after 3-digit reset to confirm 1 -> B-001/...
+        cli.login("siti.rahma@mhs.uinjkt.ac.id", "passwordBaru456")
+        _, sub_001 = cli.request("POST", "/api/submissions", {
+            "letter_id": lt_auto["id"],
+            "payload": {
+                "Email Aktif": "siti.rahma@mhs.uinjkt.ac.id",
+                "Nama Lengkap": "siti rahmawati",
+                "NIM Mahasiswa": "11220183000099",
+                "IPK": "3,89",
+                "Tanggal Mulai": "2026-08-31",
+                "Waktu Hadir": "09:30",
+                "Sumber Beasiswa": "Beasiswa Baznas",
+            },
+            "table_rows": {
+                "Daftar Peserta": [{"Nama": "budi santoso", "Email": "budi@uin.ac.id", "HP": "081234567890", "Peran": "Ketua"}]
+            },
+            "files": {"Upload Proposal": {"name": "prop.pdf", "base64": mini_pdf_b64}},
+        }, 201)
+        assert sub_001["nomor_surat_resmi"].startswith("B-001/")
 
         # Bootstrap combined endpoint check
         _, boot = cli.request("GET", "/api/bootstrap", expect_status=200)

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   Database,
   FileSliders,
@@ -27,10 +27,27 @@ const MENU_ITEMS = [
 ];
 
 export default function AdminPage() {
-  const [activeTab, setActiveTab] = useState("overview");
+  const [activeTab, setActiveTab] = useState(() => {
+    const sp = new URLSearchParams(window.location.search);
+    const fromUrl = sp.get("tab");
+    const fromStore = sessionStorage.getItem("fitk_admin_tab");
+    const chosen = fromUrl || fromStore || "overview";
+    return MENU_ITEMS.some((m) => m.key === chosen) ? chosen : "overview";
+  });
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const activeItem = MENU_ITEMS.find((m) => m.key === activeTab) || MENU_ITEMS[0];
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem("fitk_admin_tab", activeTab);
+      const url = new URL(window.location.href);
+      if (url.searchParams.get("page") === "admin") {
+        url.searchParams.set("tab", activeTab);
+        window.history.replaceState({}, "", url);
+      }
+    } catch (_) {}
+  }, [activeTab]);
 
   const handleSelect = (key) => {
     setActiveTab(key);

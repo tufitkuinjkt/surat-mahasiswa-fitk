@@ -24,7 +24,9 @@ function getMasterOptionsList(masters, code, jenjangFilter = null) {
       return [...new Set((masters.prodi || []).map((p) => p.jenjang))];
     }
     const list = jenjangFilter
-      ? (masters.prodi || []).filter((p) => p.jenjang === jenjangFilter)
+      ? (masters.prodi || []).filter(
+          (p) => String(p.jenjang || "").toLowerCase() === String(jenjangFilter).toLowerCase()
+        )
       : masters.prodi || [];
     return list.map((p) => p.nama_lengkap_upper);
   }
@@ -474,7 +476,7 @@ export default function DynamicFormModal({ onSuccess }) {
                             const parentCol = c.cascade_parent_col_header || "Jenjang";
 
                             if (c.sub_type === "DROPDOWN" || c.sub_type === "CASCADE") {
-                              const opts =
+                              const rawOpts =
                                 c.options_source === "MASTER"
                                   ? c.master_code === "MASTER_PRODI"
                                     ? getMasterOptionsList(
@@ -484,6 +486,10 @@ export default function DynamicFormModal({ onSuccess }) {
                                       )
                                     : getMasterOptionsList(masters, c.master_code)
                                   : JSON.parse(c.custom_options_json || "[]");
+                              const opts =
+                                c.text_case && c.text_case !== "NONE"
+                                  ? rawOpts.map((o) => applyTextCase(o, c.text_case))
+                                  : rawOpts;
                               return (
                                 <td key={ch} className="px-2 py-1.5 min-w-[145px] space-y-1">
                                   <select
@@ -506,9 +512,11 @@ export default function DynamicFormModal({ onSuccess }) {
                                       type="text"
                                       placeholder={`Ketik ${ch}...`}
                                       value={row[`${ch}__other`] || ""}
-                                      onChange={(e) => updateGroupCell(k, rIdx, `${ch}__other`, e.target.value)}
+                                      onChange={(e) =>
+                                        updateGroupCell(k, rIdx, `${ch}__other`, e.target.value, c.text_case, true)
+                                      }
                                       onBlur={(e) =>
-                                        updateGroupCell(k, rIdx, `${ch}__other`, e.target.value, c.text_case)
+                                        updateGroupCell(k, rIdx, `${ch}__other`, e.target.value, c.text_case, false)
                                       }
                                       className="w-full border border-brand-300 rounded-lg px-2 py-1 text-xs focus:outline-none focus:border-brand-500"
                                     />
@@ -518,10 +526,14 @@ export default function DynamicFormModal({ onSuccess }) {
                             }
 
                             if (c.sub_type === "RADIO") {
-                              const opts =
+                              const rawOpts =
                                 c.options_source === "MASTER"
                                   ? getMasterOptionsList(masters, c.master_code)
                                   : JSON.parse(c.custom_options_json || "[]");
+                              const opts =
+                                c.text_case && c.text_case !== "NONE"
+                                  ? rawOpts.map((o) => applyTextCase(o, c.text_case))
+                                  : rawOpts;
                               return (
                                 <td key={ch} className="px-2 py-1.5 min-w-[150px] space-y-1">
                                   <div className="flex flex-wrap gap-1.5">
@@ -560,9 +572,11 @@ export default function DynamicFormModal({ onSuccess }) {
                                       type="text"
                                       placeholder={`Ketik ${ch}...`}
                                       value={row[`${ch}__other`] || ""}
-                                      onChange={(e) => updateGroupCell(k, rIdx, `${ch}__other`, e.target.value)}
+                                      onChange={(e) =>
+                                        updateGroupCell(k, rIdx, `${ch}__other`, e.target.value, c.text_case, true)
+                                      }
                                       onBlur={(e) =>
-                                        updateGroupCell(k, rIdx, `${ch}__other`, e.target.value, c.text_case)
+                                        updateGroupCell(k, rIdx, `${ch}__other`, e.target.value, c.text_case, false)
                                       }
                                       className="w-full border border-brand-300 rounded-lg px-2 py-1 text-xs focus:outline-none focus:border-brand-500"
                                     />
@@ -699,6 +713,9 @@ export default function DynamicFormModal({ onSuccess }) {
               }
             }
 
+            if (f.text_case && f.text_case !== "NONE") {
+              opts = opts.map((o) => applyTextCase(o, f.text_case));
+            }
             const showFallbackSavedOpt =
               Boolean(val) && val !== "__OTHER__" && !opts.includes(val);
 
@@ -760,10 +777,13 @@ export default function DynamicFormModal({ onSuccess }) {
           }
 
           if (f.sub_type === "RADIO") {
-            const opts =
+            let opts =
               f.options_source === "MASTER"
                 ? getMasterOptionsList(masters, f.master_code)
                 : JSON.parse(f.custom_options_json || "[]");
+            if (f.text_case && f.text_case !== "NONE") {
+              opts = opts.map((o) => applyTextCase(o, f.text_case));
+            }
             return (
               <FieldLabel key={f.id || k} label={f.label} required={Boolean(f.is_required)}>
                 <div className="flex flex-wrap gap-2.5 pt-1">
@@ -806,7 +826,18 @@ export default function DynamicFormModal({ onSuccess }) {
                     className="mt-2"
                     placeholder="Ketik pilihan lainnya..."
                     value={otherInputs[k] || ""}
-                    onChange={(e) => setOtherInputs((prev) => ({ ...prev, [k]: e.target.value }))}
+                    onChange={(e) =>
+                      setOtherInputs((prev) => ({
+                        ...prev,
+                        [k]: applyTextCase(e.target.value, f.text_case, true),
+                      }))
+                    }
+                    onBlur={(e) =>
+                      setOtherInputs((prev) => ({
+                        ...prev,
+                        [k]: applyTextCase(e.target.value, f.text_case, false),
+                      }))
+                    }
                   />
                 )}
               </FieldLabel>
@@ -814,10 +845,13 @@ export default function DynamicFormModal({ onSuccess }) {
           }
 
           if (f.sub_type === "CHECKBOX") {
-            const opts =
+            let opts =
               f.options_source === "MASTER"
                 ? getMasterOptionsList(masters, f.master_code)
                 : JSON.parse(f.custom_options_json || "[]");
+            if (f.text_case && f.text_case !== "NONE") {
+              opts = opts.map((o) => applyTextCase(o, f.text_case));
+            }
             const arrVal = Array.isArray(val) ? val : [];
             const toggleItem = (item) => {
               if (arrVal.includes(item)) updateField(k, arrVal.filter((x) => x !== item));
@@ -861,7 +895,18 @@ export default function DynamicFormModal({ onSuccess }) {
                     className="mt-2"
                     placeholder="Ketik pilihan lainnya..."
                     value={otherInputs[k] || ""}
-                    onChange={(e) => setOtherInputs((prev) => ({ ...prev, [k]: e.target.value }))}
+                    onChange={(e) =>
+                      setOtherInputs((prev) => ({
+                        ...prev,
+                        [k]: applyTextCase(e.target.value, f.text_case, true),
+                      }))
+                    }
+                    onBlur={(e) =>
+                      setOtherInputs((prev) => ({
+                        ...prev,
+                        [k]: applyTextCase(e.target.value, f.text_case, false),
+                      }))
+                    }
                   />
                 )}
               </FieldLabel>

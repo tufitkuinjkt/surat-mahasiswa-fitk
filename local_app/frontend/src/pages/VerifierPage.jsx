@@ -12,7 +12,12 @@ export default function VerifierPage({ embedded = false }) {
   const { user, toast, refreshOutboxCount, refreshPublicData } = useApp();
   const canVerifyUsers = ["SUPERADMIN", "VERIFIER_AKADEMIK"].includes(user?.role_code);
 
-  const [section, setSection] = useState("surat"); // surat | users
+  const [section, setSection] = useState(() => sessionStorage.getItem("fitk_verifier_section") || "surat"); // surat | users
+  useEffect(() => {
+    try {
+      sessionStorage.setItem("fitk_verifier_section", section);
+    } catch (_) {}
+  }, [section]);
   const [queue, setQueue] = useState([]);
   const [filter, setFilter] = useState("Menunggu Verifikasi");
   const [selected, setSelected] = useState(null);

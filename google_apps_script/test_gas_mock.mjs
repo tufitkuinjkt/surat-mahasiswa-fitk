@@ -240,7 +240,7 @@ const ltRes = callApi("POST", "/api/admin/letters", {
     { label: "IPK", placeholder_key: "IPK", category: "TEXT", sub_type: "SHORT_TEXT", is_number_only: 1, min_digit: 2, max_digit: 4, input_format: "DECIMAL", is_required: 1 },
     { label: "Tanggal Mulai", placeholder_key: "Tanggal Mulai", category: "TEXT", sub_type: "SHORT_TEXT", input_format: "DATE", is_required: 1 },
     { label: "Waktu", placeholder_key: "Waktu", category: "TEXT", sub_type: "SHORT_TEXT", input_format: "TIME", is_required: 1 },
-    { label: "Program Studi", placeholder_key: "Program Studi", category: "TEXT", sub_type: "DROPDOWN", options_source: "MASTER", master_code: "MASTER_PRODI", is_required: 1 },
+    { label: "Program Studi", placeholder_key: "Program Studi", category: "TEXT", sub_type: "DROPDOWN", text_case: "TITLE", options_source: "MASTER", master_code: "MASTER_PRODI", is_required: 1 },
     {
       label: "Daftar Anggota",
       placeholder_key: "Daftar Anggota",
@@ -320,6 +320,7 @@ assert.equal(suratView.surat.payload["Nama Lengkap"], "MAHASISWA UJI");
 assert.equal(suratView.surat.payload.IPK, "3,89");
 assert.equal(suratView.surat.payload["Tanggal Mulai"], "31 Agustus 2026");
 assert.equal(suratView.surat.payload.Waktu, "09:30");
+assert.equal(suratView.surat.payload["Program Studi"], "Pendidikan Guru Madrasah Ibtidaiyah (PGMI)");
 assert.ok(suratView.surat.qr_url.startsWith("https://surat-mahasiswa-fitk.pages.dev/?page=surat"));
 assert.equal(suratView.surat.tables["Daftar Anggota"][0].Nama, "Budi Santoso");
 assert.equal(suratView.surat.tables["Daftar Anggota"][0].Email, "budi@test.id");
@@ -357,7 +358,7 @@ const dosLogin = callApi("POST", "/api/auth/login", { email: "dosen@uinjkt.ac.id
 assert.ok(Array.isArray(callApi("GET", "/api/verifier/queue", {}, dosLogin.token).queue));
 assert.ok(callApi("GET", "/api/admin/users", {}, dosLogin.token).error);
 
-callApi("PUT", "/api/admin/settings", { nomor_induk_last: 0, portal_base_url: "https://surat-mahasiswa-fitk.pages.dev" }, admTok);
+callApi("PUT", "/api/admin/settings", { nomor_induk_last: 0, nomor_surat_digits: 3, portal_base_url: "https://surat-mahasiswa-fitk.pages.dev" }, admTok);
 const subResetRes = callApi("POST", "/api/submissions", {
   letter_id: ltRes.id,
   payload: {
@@ -375,6 +376,7 @@ const subResetRes = callApi("POST", "/api/submissions", {
   files: {},
 }, mhsTok);
 assert.equal(subResetRes.nomor_induk, 1);
+assert.ok(subResetRes.nomor_surat_resmi.startsWith("B-001/"));
 
 assert.ok(callApi("GET", "/api/bootstrap").letters.length === 1);
 assert.ok(sentEmails.length >= 4);

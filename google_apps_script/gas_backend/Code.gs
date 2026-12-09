@@ -889,8 +889,9 @@ function handleApiRequest_(method, path, query, body, token) {
       const lastResmi = indukList.length && indukList[0].nomor_surat_resmi ? indukList[0].nomor_surat_resmi : `B-${lastInduk}/F1/KM.01.3/IX/2026`;
       const dtNow = formatIndoDate_();
       const fmtDef = getSetting_("nomor_surat_pattern_default", "B-{{NOMOR}}/F1/KM.01.3/{{BULAN_ROMAWI}}/{{TAHUN}}") || "B-{{NOMOR}}/F1/KM.01.3/{{BULAN_ROMAWI}}/{{TAHUN}}";
+      const digitsCfg = Number(getSetting_("nomor_surat_digits", "0") || 0);
       const nextPreview = fmtDef
-        .split("{{NOMOR}}").join(String(lastInduk + 1))
+        .split("{{NOMOR}}").join(formatNomorUrut_(lastInduk + 1, digitsCfg))
         .split("{{BULAN_ROMAWI}}").join(dtNow.bulanRomawi)
         .split("{{BULAN_ANGKA}}").join(dtNow.bulan2Digit)
         .split("{{TAHUN}}").join(dtNow.tahun);
@@ -919,8 +920,9 @@ function handleApiRequest_(method, path, query, body, token) {
       const lastResmi = indukList.length && indukList[0].nomor_surat_resmi ? indukList[0].nomor_surat_resmi : `B-${lastInduk}/F1/KM.01.3/IX/2026`;
       const dtNow = formatIndoDate_();
       const fmtDef = getSetting_("nomor_surat_pattern_default", "B-{{NOMOR}}/F1/KM.01.3/{{BULAN_ROMAWI}}/{{TAHUN}}") || "B-{{NOMOR}}/F1/KM.01.3/{{BULAN_ROMAWI}}/{{TAHUN}}";
+      const digitsCfg = Number(getSetting_("nomor_surat_digits", "0") || 0);
       const nextPreview = fmtDef
-        .split("{{NOMOR}}").join(String(lastInduk + 1))
+        .split("{{NOMOR}}").join(formatNomorUrut_(lastInduk + 1, digitsCfg))
         .split("{{BULAN_ROMAWI}}").join(dtNow.bulanRomawi)
         .split("{{BULAN_ANGKA}}").join(dtNow.bulan2Digit)
         .split("{{TAHUN}}").join(dtNow.tahun);
@@ -930,6 +932,7 @@ function handleApiRequest_(method, path, query, body, token) {
           settings: {
             portal_base_url: portalUrl,
             nomor_induk_last: lastInduk,
+            nomor_surat_digits: digitsCfg,
             last_nomor_surat_resmi: lastResmi,
             nomor_surat_pattern_default: fmtDef,
             next_nomor_surat_preview: nextPreview,
@@ -950,14 +953,19 @@ function handleApiRequest_(method, path, query, body, token) {
       if (body.nomor_surat_pattern_default) {
         setSetting_("nomor_surat_pattern_default", String(body.nomor_surat_pattern_default).trim());
       }
+      if (body.nomor_surat_digits !== undefined && body.nomor_surat_digits !== "") {
+        const dCfg = Math.max(0, Math.min(8, Number(body.nomor_surat_digits || 0)));
+        setSetting_("nomor_surat_digits", String(dCfg));
+      }
       logAudit_(u.email, u.role_code, "UPDATE_SETTINGS", "APP_SETTINGS", JSON.stringify(body));
       const newLast = Number(getSetting_("nomor_induk_last", "227") || 227);
+      const digitsCfg = Number(getSetting_("nomor_surat_digits", "0") || 0);
       const indukList = sheetAll_(SHEETS.NOMOR_INDUK_SURAT).slice().sort((a, b) => Number(b.id) - Number(a.id));
       const lastResmi = indukList.length && indukList[0].nomor_surat_resmi ? indukList[0].nomor_surat_resmi : `B-${newLast}/F1/KM.01.3/IX/2026`;
       const dtNow = formatIndoDate_();
       const fmtDef = getSetting_("nomor_surat_pattern_default", "B-{{NOMOR}}/F1/KM.01.3/{{BULAN_ROMAWI}}/{{TAHUN}}") || "B-{{NOMOR}}/F1/KM.01.3/{{BULAN_ROMAWI}}/{{TAHUN}}";
       const nextPreview = fmtDef
-        .split("{{NOMOR}}").join(String(newLast + 1))
+        .split("{{NOMOR}}").join(formatNomorUrut_(newLast + 1, digitsCfg))
         .split("{{BULAN_ROMAWI}}").join(dtNow.bulanRomawi)
         .split("{{BULAN_ANGKA}}").join(dtNow.bulan2Digit)
         .split("{{TAHUN}}").join(dtNow.tahun);
@@ -968,6 +976,7 @@ function handleApiRequest_(method, path, query, body, token) {
           settings: {
             portal_base_url: getPortalBaseUrl_(),
             nomor_induk_last: newLast,
+            nomor_surat_digits: digitsCfg,
             last_nomor_surat_resmi: lastResmi,
             nomor_surat_pattern_default: fmtDef,
             next_nomor_surat_preview: nextPreview,

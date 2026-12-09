@@ -149,6 +149,19 @@ def format_indo_date(date_str: Optional[str] = None) -> Tuple[str, str, str, str
     return f"{dt.day} {INDO_MONTHS[m]} {dt.year}", ROMAN_MONTHS[m], f"{m:02d}", str(dt.year)
 
 
+ACRONYM_WORDS = {
+    "FITK", "UIN", "PGMI", "PIAUD", "PAUD", "PBA", "PBI", "PBSI", "PMTK", "PBIO", "PKIM", "PFIS",
+    "MPI", "PAI", "TBIN", "TMTK", "IPS", "IPA", "PPKN", "BK", "SD", "SMP", "SMA", "SMK", "MA",
+    "MTS", "MI", "RA", "TK", "S1", "S2", "S3", "D3", "D4", "SK", "SKL", "KRS", "KHS", "KTM",
+    "KTP", "KK", "SIM", "STNK", "NIM", "NIP", "NIDN", "IPK", "TU", "LPDP", "BAZNAS", "BUMN",
+    "PNS", "ASN", "PPPK", "BPJS", "NPWP", "RI", "DKI", "DIY", "NTB", "NTT", "JKT", "PP", "UU",
+    "PT", "CV", "RS", "RSUD", "BRI", "BNI", "BSI", "BTN", "BEM", "DEMA", "SEMA", "HMPS", "UKM",
+    "KKN", "PLP", "PPL", "PPG", "PKL", "TOEFL", "IELTS", "TOAFL", "PKH", "KIP", "RUU", "SOP",
+    "SKPI", "LSM", "BKKBN", "PEMDA", "II", "III", "IV", "VI", "VII", "VIII", "IX", "XI", "XII",
+    "XIII", "XIV", "XV", "XVI", "XVII", "XVIII", "XIX", "XX",
+}
+
+
 def apply_text_case(val: str, mode: str) -> str:
     s = str(val or "").strip()
     if mode == "UPPER":
@@ -156,8 +169,31 @@ def apply_text_case(val: str, mode: str) -> str:
     if mode == "LOWER":
         return s.lower()
     if mode == "TITLE":
-        return " ".join(w[:1].upper() + w[1:].lower() if w else "" for w in s.split(" "))
+        has_lower = any(ch.islower() for ch in s)
+
+        def fmt_token(tok: str) -> str:
+            if not tok:
+                return ""
+            m_wrap = re.match(r"^([^A-Za-z0-9]*)([A-Za-z0-9]+)([^A-Za-z0-9]*)$", tok)
+            if not m_wrap:
+                return tok[:1].upper() + tok[1:].lower()
+            lead, core, trail = m_wrap.group(1), m_wrap.group(2), m_wrap.group(3)
+            up_core = core.upper()
+            if up_core in ACRONYM_WORDS:
+                return f"{lead}{up_core}{trail}"
+            if has_lower and 2 <= len(core) <= 6 and core.isupper():
+                return f"{lead}{up_core}{trail}"
+            if lead == "(" and trail == ")" and 2 <= len(core) <= 6 and core.isupper():
+                return f"{lead}{up_core}{trail}"
+            return f"{lead}{core[:1].upper()}{core[1:].lower()}{trail}"
+
+        return " ".join(fmt_token(w) for w in s.split(" "))
     return s
+
+
+def format_nomor_urut(urut: int, digits: int = 0) -> str:
+    d = int(digits or 0)
+    return str(urut).zfill(d) if d > 1 else str(urut)
 
 
 def log_audit(conn: sqlite3.Connection, actor_email: str, actor_role: str, action: str, target: str = "", detail: str = "") -> None:
@@ -430,9 +466,11 @@ def finalize_and_publish_letter(
             next_urut = cur_last + 1
             set_setting(conn, "nomor_induk_last", str(next_urut))
 
+        digits_cfg = int(get_setting(conn, "nomor_surat_digits", "0") or 0)
+        nomor_urut_fmt = format_nomor_urut(next_urut, digits_cfg)
         nomor_surat_resmi = (
             str(letter["nomor_surat_pattern"] or "B-{{NOMOR}}/F1/KM.01.3/{{BULAN_ROMAWI}}/{{TAHUN}}")
-            .replace("{{NOMOR}}", str(next_urut))
+            .replace("{{NOMOR}}", nomor_urut_fmt)
             .replace("{{BULAN_ROMAWI}}", bulan_romawi)
             .replace("{{BULAN_ANGKA}}", bulan_2)
             .replace("{{TAHUN}}", tahun)
@@ -1065,8 +1103,9 @@ class PersuratanHandler(BaseHTTPRequestHandler):
                     last_resmi = last_row["nomor_surat_resmi"] if last_row else f"B-{last_induk}/F1/KM.01.3/IX/2026"
                     _, bul_r, bul_2, thn = format_indo_date()
                     fmt_def = get_setting(conn, "nomor_surat_pattern_default", "B-{{NOMOR}}/F1/KM.01.3/{{BULAN_ROMAWI}}/{{TAHUN}}")
+                    digits_cfg = int(get_setting(conn, "nomor_surat_digits", "0") or 0)
                     next_preview = (
-                        fmt_def.replace("{{NOMOR}}", str(last_induk + 1))
+                        fmt_def.replace("{{NOMOR}}", format_nomor_urut(last_induk + 1, digits_cfg))
                         .replace("{{BULAN_ROMAWI}}", bul_r)
                         .replace("{{BULAN_ANGKA}}", bul_2)
                         .replace("{{TAHUN}}", thn)
@@ -1095,8 +1134,9 @@ class PersuratanHandler(BaseHTTPRequestHandler):
                     last_resmi = last_row["nomor_surat_resmi"] if last_row else f"B-{last_induk}/F1/KM.01.3/IX/2026"
                     _, bul_r, bul_2, thn = format_indo_date()
                     fmt_def = get_setting(conn, "nomor_surat_pattern_default", "B-{{NOMOR}}/F1/KM.01.3/{{BULAN_ROMAWI}}/{{TAHUN}}")
+                    digits_cfg = int(get_setting(conn, "nomor_surat_digits", "0") or 0)
                     next_preview = (
-                        fmt_def.replace("{{NOMOR}}", str(last_induk + 1))
+                        fmt_def.replace("{{NOMOR}}", format_nomor_urut(last_induk + 1, digits_cfg))
                         .replace("{{BULAN_ROMAWI}}", bul_r)
                         .replace("{{BULAN_ANGKA}}", bul_2)
                         .replace("{{TAHUN}}", thn)
@@ -1105,6 +1145,7 @@ class PersuratanHandler(BaseHTTPRequestHandler):
                         "settings": {
                             "portal_base_url": get_portal_base_url(conn),
                             "nomor_induk_last": last_induk,
+                            "nomor_surat_digits": digits_cfg,
                             "last_nomor_surat_resmi": last_resmi,
                             "nomor_surat_pattern_default": fmt_def,
                             "next_nomor_surat_preview": next_preview,
@@ -1606,13 +1647,17 @@ class PersuratanHandler(BaseHTTPRequestHandler):
                         set_setting(conn, "nomor_induk_last", str(n_last))
                     if "nomor_surat_pattern_default" in body and body["nomor_surat_pattern_default"]:
                         set_setting(conn, "nomor_surat_pattern_default", str(body["nomor_surat_pattern_default"]).strip())
+                    if "nomor_surat_digits" in body and body["nomor_surat_digits"] != "":
+                        d_cfg = max(0, min(8, int(body["nomor_surat_digits"] or 0)))
+                        set_setting(conn, "nomor_surat_digits", str(d_cfg))
                     log_audit(conn, u["email"], u["role_code"], "UPDATE_SETTINGS", "app_settings", json.dumps(body))
                     conn.commit()
                     cur_last = int(get_setting(conn, "nomor_induk_last", "227") or 227)
+                    digits_cfg = int(get_setting(conn, "nomor_surat_digits", "0") or 0)
                     _, bul_r, bul_2, thn = format_indo_date()
                     fmt_def = get_setting(conn, "nomor_surat_pattern_default", "B-{{NOMOR}}/F1/KM.01.3/{{BULAN_ROMAWI}}/{{TAHUN}}")
                     next_preview = (
-                        fmt_def.replace("{{NOMOR}}", str(cur_last + 1))
+                        fmt_def.replace("{{NOMOR}}", format_nomor_urut(cur_last + 1, digits_cfg))
                         .replace("{{BULAN_ROMAWI}}", bul_r)
                         .replace("{{BULAN_ANGKA}}", bul_2)
                         .replace("{{TAHUN}}", thn)
@@ -1623,6 +1668,7 @@ class PersuratanHandler(BaseHTTPRequestHandler):
                         "settings": {
                             "portal_base_url": get_portal_base_url(conn),
                             "nomor_induk_last": cur_last,
+                            "nomor_surat_digits": digits_cfg,
                             "last_nomor_surat_resmi": last_row["nomor_surat_resmi"] if last_row else f"B-{cur_last}/F1/KM.01.3/IX/2026",
                             "nomor_surat_pattern_default": fmt_def,
                             "next_nomor_surat_preview": next_preview,

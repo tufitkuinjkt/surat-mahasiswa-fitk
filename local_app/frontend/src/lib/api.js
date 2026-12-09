@@ -1,10 +1,65 @@
+export const IDLE_TIMEOUT_MS = 5 * 60 * 1000;
+const USER_CACHE_KEY = "fitk_user_cache_v1";
+const LAST_ACTIVITY_KEY = "fitk_last_activity_ts";
+
 export function getAuthToken() {
   return localStorage.getItem("fitk_token") || "";
 }
 
 export function setAuthToken(tok) {
-  if (tok) localStorage.setItem("fitk_token", tok);
-  else localStorage.removeItem("fitk_token");
+  if (tok) {
+    localStorage.setItem("fitk_token", tok);
+    touchUserActivity();
+  } else {
+    localStorage.removeItem("fitk_token");
+  }
+}
+
+export function getCachedUser() {
+  try {
+    const raw = localStorage.getItem(USER_CACHE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+export function setCachedUser(u) {
+  try {
+    if (u) localStorage.setItem(USER_CACHE_KEY, JSON.stringify(u));
+    else localStorage.removeItem(USER_CACHE_KEY);
+  } catch (_) {}
+}
+
+export function touchUserActivity(ts = Date.now()) {
+  try {
+    localStorage.setItem(LAST_ACTIVITY_KEY, String(ts));
+  } catch (_) {}
+}
+
+export function getLastActivityTs() {
+  try {
+    const raw = localStorage.getItem(LAST_ACTIVITY_KEY);
+    return raw ? Number(raw) : 0;
+  } catch (_) {
+    return 0;
+  }
+}
+
+export function isSessionIdleExpired() {
+  const tok = getAuthToken();
+  if (!tok) return false;
+  const last = getLastActivityTs();
+  if (!last) return false;
+  return Date.now() - last > IDLE_TIMEOUT_MS;
+}
+
+export function clearAuthSession() {
+  try {
+    localStorage.removeItem("fitk_token");
+    localStorage.removeItem(USER_CACHE_KEY);
+    localStorage.removeItem(LAST_ACTIVITY_KEY);
+  } catch (_) {}
 }
 
 const GAS_WEBAPP_URL = import.meta.env.VITE_GAS_WEBAPP_URL || "";
@@ -130,12 +185,36 @@ export async function apiRequest(url, options = {}) {
   }
 }
 
+const ACRONYM_WORDS = new Set([
+  "FITK", "UIN", "PGMI", "PIAUD", "PAUD", "PBA", "PBI", "PBSI", "PMTK", "PBIO", "PKIM", "PFIS",
+  "MPI", "PAI", "TBIN", "TMTK", "IPS", "IPA", "PPKN", "BK", "SD", "SMP", "SMA", "SMK", "MA",
+  "MTS", "MI", "RA", "TK", "S1", "S2", "S3", "D3", "D4", "SK", "SKL", "KRS", "KHS", "KTM",
+  "KTP", "KK", "SIM", "STNK", "NIM", "NIP", "NIDN", "IPK", "TU", "LPDP", "BAZNAS", "BUMN",
+  "PNS", "ASN", "PPPK", "BPJS", "NPWP", "RI", "DKI", "DIY", "NTB", "NTT", "JKT", "PP", "UU",
+  "PT", "CV", "RS", "RSUD", "BRI", "BNI", "BSI", "BTN", "BEM", "DEMA", "SEMA", "HMPS", "UKM",
+  "KKN", "PLP", "PPL", "PPG", "PKL", "TOEFL", "IELTS", "TOAFL", "PKH", "KIP", "RUU", "SOP",
+  "SKPI", "LSM", "BKKBN", "PEMDA", "II", "III", "IV", "VI", "VII", "VIII", "IX", "XI", "XII",
+  "XIII", "XIV", "XV", "XVI", "XVII", "XVIII", "XIX", "XX",
+]);
+
 export function applyTextCase(value, mode, preserveTrailingSpace = false) {
   const str = String(value ?? "");
   if (mode === "UPPER") return str.toUpperCase();
   if (mode === "LOWER") return str.toLowerCase();
   if (mode === "TITLE") {
-    const out = str.replace(/\S+/g, (w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase());
+    const hasLower = /[a-z]/.test(str);
+    const out = str.replace(/\S+/g, (tok) => {
+      const m = tok.match(/^([^A-Za-z0-9]*)([A-Za-z0-9]+)([^A-Za-z0-9]*)$/);
+      if (!m) return tok.charAt(0).toUpperCase() + tok.slice(1).toLowerCase();
+      const [, lead, core, trail] = m;
+      const upCore = core.toUpperCase();
+      if (ACRONYM_WORDS.has(upCore)) return `${lead}${upCore}${trail}`;
+      if (hasLower && core.length >= 2 && core.length <= 6 && core === upCore) return `${lead}${upCore}${trail}`;
+      if (lead === "(" && trail === ")" && core.length >= 2 && core.length <= 6 && core === upCore) {
+        return `${lead}${upCore}${trail}`;
+      }
+      return `${lead}${core.charAt(0).toUpperCase()}${core.slice(1).toLowerCase()}${trail}`;
+    });
     return preserveTrailingSpace ? out : out.trim();
   }
   return str;

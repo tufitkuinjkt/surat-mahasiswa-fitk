@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Check, ExternalLink, FileText, RotateCcw, X } from "lucide-react";
 import { useApp } from "../../context/AppContext";
 import { apiRequest } from "../../lib/api";
@@ -7,10 +7,80 @@ import Button from "../ui/Button";
 import { StatusBadge } from "../ui/Badge";
 import { FieldLabel, Textarea } from "../ui/Input";
 
+function extractGoogleDriveId(f) {
+  if (f?.drive_file_id) return String(f.drive_file_id).trim();
+  const u = String(f?.drive_url || "");
+  const m1 = u.match(/\/d\/([a-zA-Z0-9_-]{10,})/);
+  if (m1) return m1[1];
+  const m2 = u.match(/[?&]id=([a-zA-Z0-9_-]{10,})/);
+  return m2 ? m2[1] : "";
+}
+
+function DriveFilePreviewCard({ file }) {
+  const driveId = extractGoogleDriveId(file);
+  const isImg = /\.(png|jpe?g|gif|webp)$/i.test(file.saved_name || file.original_name || file.drive_url || "");
+  const [imgFailed, setImgFailed] = useState(false);
+
+  const openHref = file.drive_url || (driveId ? `https://drive.google.com/file/d/${driveId}/view` : "#");
+  const imgSrc = driveId
+    ? `https://drive.google.com/thumbnail?id=${driveId}&sz=w1200`
+    : file.drive_url;
+  const iframeSrc = driveId
+    ? `https://drive.google.com/file/d/${driveId}/preview`
+    : file.drive_url;
+
+  return (
+    <div className="border border-slate-200 rounded-2xl p-3.5 bg-white space-y-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <div className="text-xs font-bold text-slate-900 truncate">
+            {file.label || file.field_key}
+          </div>
+          <div className="text-[11px] text-slate-500 truncate">
+            {file.saved_name || file.original_name || "berkas"} (
+            {((file.size_bytes || 0) / 1024).toFixed(1)} KB)
+          </div>
+        </div>
+        <a
+          href={openHref}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-brand-50 text-brand-700 text-xs font-semibold hover:bg-brand-100 shrink-0"
+        >
+          Buka File <ExternalLink className="w-3 h-3" />
+        </a>
+      </div>
+      {isImg && !imgFailed ? (
+        <img
+          src={imgSrc}
+          alt={file.saved_name || "Lampiran"}
+          onError={() => setImgFailed(true)}
+          className="w-full max-h-64 object-contain rounded-xl border border-slate-100 bg-slate-50"
+        />
+      ) : iframeSrc ? (
+        <iframe
+          src={iframeSrc}
+          title={file.saved_name || "Pratinjau Berkas"}
+          allow="autoplay"
+          className="w-full h-64 rounded-xl border border-slate-100 bg-slate-50"
+        />
+      ) : (
+        <div className="p-4 text-center rounded-xl bg-slate-50 text-xs text-slate-500">
+          Pratinjau tidak tersedia, klik <b>Buka File</b> di kanan atas.
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function VerifyDetailModal({ submission, onClose, onDone }) {
   const { toast, refreshOutboxCount } = useApp();
   const [catatan, setCatatan] = useState(submission?.catatan || "");
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    setCatatan(submission?.catatan || "");
+  }, [submission?.nomor_ajuan, submission?.catatan]);
 
   if (!submission) return null;
 
@@ -22,7 +92,22 @@ export default function VerifyDetailModal({ submission, onClose, onDone }) {
       ? { "Tabel Lampiran": submission.table_rows }
       : {}
     : submission.table_rows || {};
-  const files = submission.files || [];
+  let files = submission.files;
+  if (typeof files === "string") {
+    try {
+      files = JSON.parse(files || "[]");
+    } catch (_) {
+      files = [];
+    }
+  }
+  if (!Array.isArray(files) && submission.files_json) {
+    try {
+      files = JSON.parse(submission.files_json || "[]");
+    } catch (_) {
+      files = [];
+    }
+  }
+  files = Array.isArray(files) ? files : [];
 
   const handleDecide = async (decision) => {
     setSaving(true);
@@ -113,47 +198,9 @@ export default function VerifyDetailModal({ submission, onClose, onDone }) {
           </div>
           {files.length ? (
             <div className="space-y-3">
-              {files.map((f, idx) => {
-                const isImg = /\.(png|jpe?g|gif|webp)$/i.test(f.saved_name || f.drive_url || "");
-                return (
-                  <div
-                    key={idx}
-                    className="border border-slate-200 rounded-2xl p-3.5 bg-white space-y-2.5"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div>
-                        <div className="text-xs font-bold text-slate-900">
-                          {f.label || f.field_key}
-                        </div>
-                        <div className="text-[11px] text-slate-500">
-                          {f.saved_name} ({((f.size_bytes || 0) / 1024).toFixed(1)} KB)
-                        </div>
-                      </div>
-                      <a
-                        href={f.drive_url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-brand-50 text-brand-700 text-xs font-semibold hover:bg-brand-100"
-                      >
-                        Buka File <ExternalLink className="w-3 h-3" />
-                      </a>
-                    </div>
-                    {isImg ? (
-                      <img
-                        src={f.drive_url}
-                        alt={f.saved_name}
-                        className="w-full max-h-56 object-contain rounded-xl border border-slate-100 bg-slate-50"
-                      />
-                    ) : (
-                      <iframe
-                        src={f.drive_url}
-                        title={f.saved_name}
-                        className="w-full h-56 rounded-xl border border-slate-100"
-                      />
-                    )}
-                  </div>
-                );
-              })}
+              {files.map((f, idx) => (
+                <DriveFilePreviewCard key={f.drive_file_id || f.field_key || idx} file={f} />
+              ))}
             </div>
           ) : (
             <div className="p-6 text-center rounded-2xl border border-dashed border-slate-200 bg-slate-50 text-xs text-slate-500">
