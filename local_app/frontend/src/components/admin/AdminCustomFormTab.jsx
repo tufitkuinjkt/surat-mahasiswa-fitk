@@ -408,80 +408,91 @@ export default function AdminCustomFormTab() {
   const masterList = Object.values(masters.custom_masters || {});
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-      {/* Sidebar: Wider Letter Switcher with Duplicate & Delete */}
-      <Card className="lg:col-span-5 xl:col-span-4" padding="p-4">
-        <div className="flex items-center justify-between gap-2 mb-3">
-          <h3 className="text-sm font-extrabold text-slate-900">
-            Jenis Surat ({letters.length})
-          </h3>
-          <Button size="xs" onClick={() => setNewLetterOpen(true)}>
-            <Plus className="w-3.5 h-3.5" /> Surat Baru
+    <div className="space-y-6">
+      {/* Top Panel: Full-Width Grid of Jenis Surat (so Builder below gets 100% width with zero horizontal scroll) */}
+      <Card padding="p-4 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3.5">
+          <div>
+            <h3 className="text-sm sm:text-base font-extrabold text-slate-900">
+              Jenis Surat ({letters.length})
+            </h3>
+            <p className="text-[11px] text-slate-500">
+              Pilih format surat di bawah untuk mengedit di Builder, atau duplikat / hapus surat.
+            </p>
+          </div>
+          <Button size="sm" onClick={() => setNewLetterOpen(true)}>
+            <Plus className="w-4 h-4" /> Surat Baru
           </Button>
         </div>
-        <div className="space-y-2.5 max-h-[650px] overflow-y-auto pr-1">
-          {letters.map((lt) => {
-            const active = lt.id === draft?.id;
-            return (
-              <div
-                key={lt.id}
-                style={{ borderLeftColor: lt.theme_color_hex }}
-                className={`p-3 rounded-xl border border-l-4 transition ${
-                  active
-                    ? "bg-brand-50 border-brand-400 shadow-sm"
-                    : "bg-white border-slate-200 hover:bg-slate-50"
-                }`}
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={() => selectLetter(lt)}
-                    className="flex-1 text-left min-w-0"
-                  >
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-xs font-extrabold text-slate-900">{lt.kode}</span>
-                      <Badge tone={lt.requires_validation ? "amber" : "green"}>
-                        {lt.requires_validation ? lt.verifier_type : "AUTO"}
-                      </Badge>
-                    </div>
-                    <div className="text-xs font-semibold text-slate-700 mt-1 break-words">
-                      {lt.nama_surat}
-                    </div>
-                  </button>
-                  <div className="flex items-center gap-1 shrink-0">
+        {letters.length === 0 ? (
+          <div className="text-xs text-slate-500 py-3 px-4 rounded-xl bg-slate-50 border border-dashed border-slate-200">
+            Belum ada jenis surat terdaftar. Klik <b>+ Surat Baru</b> untuk memulai.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 max-h-[260px] overflow-y-auto pr-1">
+            {letters.map((lt) => {
+              const active = lt.id === draft?.id;
+              return (
+                <div
+                  key={lt.id}
+                  style={{ borderLeftColor: lt.theme_color_hex }}
+                  className={`p-3 rounded-xl border border-l-4 transition ${
+                    active
+                      ? "bg-brand-50 border-brand-400 shadow-sm"
+                      : "bg-white border-slate-200 hover:bg-slate-50"
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
                     <button
                       type="button"
-                      onClick={() =>
-                        setDupModal({
-                          open: true,
-                          source: lt,
-                          kode: `${lt.kode}-COPY`,
-                          nama_surat: `${lt.nama_surat} (Salinan)`,
-                        })
-                      }
-                      className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-brand-50 hover:text-brand-700"
-                      title="Duplikat Surat Ini"
+                      onClick={() => selectLetter(lt)}
+                      className="flex-1 text-left min-w-0"
                     >
-                      <Copy className="w-3.5 h-3.5" />
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-xs font-extrabold text-slate-900">{lt.kode}</span>
+                        <Badge tone={lt.requires_validation ? "amber" : "green"}>
+                          {lt.requires_validation ? lt.verifier_type : "AUTO"}
+                        </Badge>
+                      </div>
+                      <div className="text-xs sm:text-sm font-semibold text-slate-700 mt-1 break-words">
+                        {lt.nama_surat}
+                      </div>
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteLetter(lt)}
-                      className="p-1.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100"
-                      title="Hapus Surat Ini"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDupModal({
+                            open: true,
+                            source: lt,
+                            kode: `${lt.kode}-COPY`,
+                            nama_surat: `${lt.nama_surat} (Salinan)`,
+                          })
+                        }
+                        className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-brand-50 hover:text-brand-700"
+                        title="Duplikat Surat Ini"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteLetter(lt)}
+                        className="p-1.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100"
+                        title="Hapus Surat Ini"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
                 </div>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        )}
       </Card>
 
-      {/* Main Builder */}
-      <div className="lg:col-span-7 xl:col-span-8">
+      {/* Main Builder (Full Width, Spacious Box, Zero Horizontal Scroll) */}
+      <div className="w-full">
         {!draft && (
           <Card className="text-center py-12 space-y-3 border-dashed">
             <h3 className="text-base font-extrabold text-slate-900">Belum Ada Format Surat</h3>
@@ -677,99 +688,138 @@ export default function AdminCustomFormTab() {
                   </Button>
                 </div>
 
-                <div className="overflow-x-auto border border-slate-200 rounded-xl">
-                  <table className="w-full text-xs text-left">
-                    <thead className="bg-slate-50 border-b border-slate-200">
-                      <tr>
-                        <th className="px-3 py-2.5">#</th>
-                        <th className="px-3 py-2.5">Label &amp; Placeholder</th>
-                        <th className="px-3 py-2.5">Kategori</th>
-                        <th className="px-3 py-2.5">Aturan Validasi</th>
-                        <th className="px-3 py-2.5 text-right">Aksi</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {(draft.fields || []).map((f, idx) => {
-                        const kindLabel = deriveUiKind(f);
-                        const desc =
-                          kindLabel === "UPLOAD"
-                            ? `Upload (${f.allowed_extensions}, maks ${f.max_file_size_mb} MB)`
-                            : kindLabel === "COLUMN_GROUP"
-                            ? `Tabel Kolom (${(f.columns || []).length} kolom)`
-                            : kindLabel === "ANGKA"
-                            ? `Angka (${f.input_format === "DECIMAL" ? "Bisa Koma/Desimal" : "Bilangan Bulat"} • ${f.min_digit || 0}-${f.max_digit || "∞"} digit)`
-                            : kindLabel === "TANGGAL"
-                            ? "Tanggal (Format: DD MMMM YYYY)"
-                            : kindLabel === "WAKTU"
-                            ? "Waktu (Format: HH:MM)"
-                            : kindLabel === "EMAIL"
-                            ? "Email Valid (lowercase)"
-                            : `${f.sub_type} • Huruf:${f.text_case} ${
-                                f.options_source === "MASTER" ? "• Master:" + f.master_code : ""
-                              } ${f.allow_other ? "• +Lainnya" : ""}`;
-                        return (
-                          <tr key={idx} className="hover:bg-slate-50/70">
-                            <td className="px-3 py-2.5 font-bold">{idx + 1}</td>
-                            <td className="px-3 py-2.5">
-                              <div className="font-bold text-slate-900">{f.label}</div>
-                              <code className="text-[11px] text-brand-700">
-                                {`{{${f.placeholder_key}}}`}
-                              </code>
-                            </td>
-                            <td className="px-3 py-2.5">
-                              <Badge tone="teal">{kindLabel}</Badge>
-                            </td>
-                            <td className="px-3 py-2.5 text-slate-600">{desc}</td>
-                            <td className="px-3 py-2.5">
-                              <div className="flex items-center justify-end gap-1">
-                                <button
-                                  type="button"
-                                  onClick={() => moveField(idx, -1)}
-                                  className="p-1.5 border border-slate-200 rounded-lg hover:bg-slate-100"
-                                  title="Geser ke atas"
-                                >
-                                  <ArrowUp className="w-3.5 h-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => moveField(idx, 1)}
-                                  className="p-1.5 border border-slate-200 rounded-lg hover:bg-slate-100"
-                                  title="Geser ke bawah"
-                                >
-                                  <ArrowDown className="w-3.5 h-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => duplicateField(idx)}
-                                  className="p-1.5 border border-slate-200 text-slate-600 bg-white rounded-lg hover:bg-brand-50 hover:text-brand-700"
-                                  title="Duplikat Baris Form"
-                                >
-                                  <Copy className="w-3.5 h-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => openFieldModal(idx)}
-                                  className="p-1.5 border border-brand-200 text-brand-700 bg-brand-50 rounded-lg hover:bg-brand-100"
-                                  title="Edit Aturan"
-                                >
-                                  <Edit3 className="w-3.5 h-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => deleteField(idx)}
-                                  className="p-1.5 border border-rose-200 text-rose-600 bg-rose-50 rounded-lg hover:bg-rose-100"
-                                  title="Hapus"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
+                {(() => {
+                  const enrichedFields = (draft.fields || []).map((f, idx) => {
+                    const kindLabel = deriveUiKind(f);
+                    const desc =
+                      kindLabel === "UPLOAD"
+                        ? `Upload (${f.allowed_extensions}, maks ${f.max_file_size_mb} MB)`
+                        : kindLabel === "COLUMN_GROUP"
+                        ? `Tabel Kolom (${(f.columns || []).length} kolom)`
+                        : kindLabel === "ANGKA"
+                        ? `Angka (${f.input_format === "DECIMAL" ? "Bisa Koma/Desimal" : "Bilangan Bulat"} • ${f.min_digit || 0}-${f.max_digit || "∞"} digit)`
+                        : kindLabel === "TANGGAL"
+                        ? "Tanggal (Format: DD MMMM YYYY)"
+                        : kindLabel === "WAKTU"
+                        ? "Waktu (Format: HH:MM)"
+                        : kindLabel === "EMAIL"
+                        ? "Email Valid (lowercase)"
+                        : `${f.sub_type} • Huruf:${f.text_case} ${
+                            f.options_source === "MASTER" ? "• Master:" + f.master_code : ""
+                          } ${f.allow_other ? "• +Lainnya" : ""}`;
+                    const renderActions = () => (
+                      <div className="flex items-center justify-end gap-1 flex-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => moveField(idx, -1)}
+                          className="p-1.5 border border-slate-200 rounded-lg hover:bg-slate-100"
+                          title="Geser ke atas"
+                        >
+                          <ArrowUp className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => moveField(idx, 1)}
+                          className="p-1.5 border border-slate-200 rounded-lg hover:bg-slate-100"
+                          title="Geser ke bawah"
+                        >
+                          <ArrowDown className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => duplicateField(idx)}
+                          className="p-1.5 border border-slate-200 text-slate-600 bg-white rounded-lg hover:bg-brand-50 hover:text-brand-700"
+                          title="Duplikat Baris Form"
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openFieldModal(idx)}
+                          className="p-1.5 border border-brand-200 text-brand-700 bg-brand-50 rounded-lg hover:bg-brand-100"
+                          title="Edit Aturan"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => deleteField(idx)}
+                          className="p-1.5 border border-rose-200 text-rose-600 bg-rose-50 rounded-lg hover:bg-rose-100"
+                          title="Hapus"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    );
+                    return { f, idx, kindLabel, desc, renderActions };
+                  });
+
+                  return (
+                    <>
+                      {/* Mobile Stacked Cards (No Horizontal Scroll) */}
+                      <div className="md:hidden space-y-2.5">
+                        {enrichedFields.map(({ f, idx, kindLabel, desc, renderActions }) => (
+                          <div
+                            key={idx}
+                            className="p-3 bg-white border border-slate-200 rounded-xl space-y-2"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <span className="text-xs font-extrabold text-slate-500">#{idx + 1}</span>
+                                  <Badge tone="teal">{kindLabel}</Badge>
+                                </div>
+                                <div className="font-bold text-sm text-slate-900 mt-1 break-words">
+                                  {f.label}
+                                </div>
+                                <code className="text-[11px] text-brand-700 break-all">
+                                  {`{{${f.placeholder_key}}}`}
+                                </code>
                               </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
+                            </div>
+                            <p className="text-xs text-slate-600 break-words">{desc}</p>
+                            <div className="pt-1 border-t border-slate-100 flex justify-end">
+                              {renderActions()}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+
+                      {/* Desktop Full-Width Wrapping Table (Zero Left-Right Scroll) */}
+                      <div className="hidden md:block border border-slate-200 rounded-xl overflow-hidden">
+                        <table className="w-full text-xs text-left table-auto">
+                          <thead className="bg-slate-50 border-b border-slate-200">
+                            <tr>
+                              <th className="px-3 py-2.5 w-10">#</th>
+                              <th className="px-3 py-2.5">Label &amp; Placeholder</th>
+                              <th className="px-3 py-2.5 w-32">Kategori</th>
+                              <th className="px-3 py-2.5">Aturan Validasi</th>
+                              <th className="px-3 py-2.5 text-right w-44">Aksi</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {enrichedFields.map(({ f, idx, kindLabel, desc, renderActions }) => (
+                              <tr key={idx} className="hover:bg-slate-50/70">
+                                <td className="px-3 py-2.5 font-bold align-top">{idx + 1}</td>
+                                <td className="px-3 py-2.5 align-top break-words">
+                                  <div className="font-bold text-slate-900">{f.label}</div>
+                                  <code className="text-[11px] text-brand-700 break-all">
+                                    {`{{${f.placeholder_key}}}`}
+                                  </code>
+                                </td>
+                                <td className="px-3 py-2.5 align-top">
+                                  <Badge tone="teal">{kindLabel}</Badge>
+                                </td>
+                                <td className="px-3 py-2.5 text-slate-600 align-top break-words">{desc}</td>
+                                <td className="px-3 py-2.5 align-top">{renderActions()}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </>
+                  );
+                })()}
               </div>
             )}
 
@@ -956,7 +1006,7 @@ export default function AdminCustomFormTab() {
         open={fieldModal.open}
         onClose={() => setFieldModal({ open: false, idx: -1, field: null })}
         title={fieldModal.idx < 0 ? "Tambah Pertanyaan Custom Form" : "Edit Aturan Pertanyaan"}
-        maxWidth="max-w-3xl"
+        maxWidth="max-w-5xl"
       >
         {fieldModal.field && (
           <form onSubmit={saveFieldModal} className="space-y-4">

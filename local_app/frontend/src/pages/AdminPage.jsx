@@ -38,7 +38,7 @@ export default function AdminPage() {
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8">
+    <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8">
       {/* Mobile Sidebar Bar */}
       <div className="lg:hidden mb-4 bg-white rounded-2xl border border-slate-200 px-4 py-3 shadow-sm flex items-center justify-between">
         <div className="flex items-center gap-2.5">
@@ -58,7 +58,7 @@ export default function AdminPage() {
       <div className="flex flex-col lg:flex-row gap-6 items-start">
         {/* Left Sidebar Navigation */}
         <aside
-          className={`w-full lg:w-64 shrink-0 lg:sticky lg:top-24 bg-white rounded-2xl border border-slate-200/90 p-3 shadow-card space-y-1.5 ${
+          className={`w-full lg:w-56 xl:w-60 shrink-0 lg:sticky lg:top-24 bg-white rounded-2xl border border-slate-200/90 p-3 shadow-card space-y-1.5 ${
             mobileMenuOpen ? "block" : "hidden lg:block"
           }`}
         >
