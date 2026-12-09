@@ -2,14 +2,74 @@
  * Google Drive Folder Besar Engine, Validasi Form & Upload, PDF Generator (Google Docs / HTML), & MailApp
  */
 
-function sendEmailAndLog_(recipient, subject, body, triggerType, nomorAjuan) {
+function buildBrandedHtmlEmail_(subject, plainBody, triggerType, meta) {
+  const m = meta || {};
+  const viewUrl = m.viewUrl || "";
+  const pdfUrl = m.pdfUrl || "";
+  const loginMatches = String(plainBody || "").match(/https?:\/\/[^\s]+/g) || [];
+  const escapedBody = String(plainBody || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" style="color:#0D949E;font-weight:bold;word-break:break-all;">$1</a>')
+    .replace(/\n/g, "<br/>");
+
+  let ctaHtml = "";
+  if (viewUrl || pdfUrl) {
+    ctaHtml = `<div style="margin:22px 0 8px 0;text-align:center;">`;
+    if (viewUrl) {
+      ctaHtml += `<a href="${viewUrl}" style="display:inline-block;margin:4px 6px;padding:11px 20px;background:#0D949E;color:#ffffff;text-decoration:none;font-weight:bold;font-size:13px;border-radius:10px;">Buka View Surat (Verifikasi)</a>`;
+    }
+    if (pdfUrl) {
+      ctaHtml += `<a href="${pdfUrl}" style="display:inline-block;margin:4px 6px;padding:11px 20px;background:#0f172a;color:#ffffff;text-decoration:none;font-weight:bold;font-size:13px;border-radius:10px;">Unduh PDF Resmi (Google Drive)</a>`;
+    }
+    ctaHtml += `</div>`;
+  } else if (loginMatches.length > 0 && String(triggerType || "").includes("Reset")) {
+    const primaryUrl = loginMatches[loginMatches.length > 1 ? 1 : 0];
+    ctaHtml = `<div style="margin:22px 0 8px 0;text-align:center;">
+      <a href="${primaryUrl}" style="display:inline-block;padding:11px 22px;background:#0D949E;color:#ffffff;text-decoration:none;font-weight:bold;font-size:13px;border-radius:10px;">Buka Halaman Reset Password</a>
+    </div>`;
+  }
+
+  return `
+    <div style="font-family:'Segoe UI',Arial,sans-serif;background:#f1f5f9;padding:24px 12px;color:#0f172a;">
+      <div style="max-width:600px;margin:0 auto;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e2e8f0;box-shadow:0 4px 18px rgba(15,23,42,0.06);">
+        <div style="background:linear-gradient(135deg,#0f172a 0%,#0D949E 100%);padding:20px 24px;color:#ffffff;">
+          <div style="font-size:10px;letter-spacing:1.4px;text-transform:uppercase;opacity:0.85;font-weight:bold;">
+            Fakultas Ilmu Tarbiyah dan Keguruan • UIN Jakarta
+          </div>
+          <div style="font-size:17px;font-weight:800;margin-top:4px;">
+            Persuratan Mahasiswa Digital FITK
+          </div>
+        </div>
+        <div style="padding:24px;">
+          <div style="display:inline-block;padding:4px 10px;background:#ecfeff;color:#0e7490;border:1px solid #a5f3fc;border-radius:8px;font-size:11px;font-weight:bold;margin-bottom:12px;">
+            ${String(triggerType || "NOTIFIKASI").replace(/_/g, " ")}
+          </div>
+          <h2 style="margin:0 0 14px 0;font-size:16px;color:#0f172a;">${String(subject || "")}</h2>
+          <div style="background:#f8fafc;border:1px solid #e2e8f0;border-left:4px solid #0D949E;border-radius:10px;padding:14px 16px;font-size:13px;line-height:1.65;color:#334155;">
+            ${escapedBody}
+          </div>
+          ${ctaHtml}
+        </div>
+        <div style="background:#0f172a;color:#94a3b8;padding:14px 24px;font-size:11px;text-align:center;">
+          &copy; Copyright 2026 | FITK UIN Syarif Hidayatullah Jakarta x Sulthan Hadist
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function sendEmailAndLog_(recipient, subject, body, triggerType, nomorAjuan, meta) {
   let status = "SENT_MAILAPP";
+  const htmlBody = buildBrandedHtmlEmail_(subject, body, triggerType, meta);
   try {
     if (recipient) {
       MailApp.sendEmail({
         to: String(recipient).trim(),
         subject: String(subject || "[Persuratan FITK]"),
         body: String(body || ""),
+        htmlBody,
       });
     }
   } catch (err) {
@@ -181,23 +241,33 @@ function validateAndNormalizeSubmission_(letter, fields, allTableCols, rawPayloa
             return { error: `Baris ${rIdx + 1} pada '${label}': kolom '${ch}' wajib diisi.` };
           }
           if (v) {
-            if (Number(col.is_number_only) && !/^\d+$/.test(v)) {
+            const cfmt = col.input_format || "PLAIN";
+            if (Number(col.is_number_only) && cfmt !== "DECIMAL" && !/^\d+$/.test(v)) {
               return { error: `Baris ${rIdx + 1} pada '${label}': '${ch}' hanya boleh berisi angka.` };
             }
-            if (col.min_digit && v.length < Number(col.min_digit)) {
+            if (cfmt === "DECIMAL" && !/^\d+([.,]\d+)?$/.test(v)) {
+              return { error: `Baris ${rIdx + 1} pada '${label}': '${ch}' harus berupa angka desimal valid (mis. 3,85 atau 3.85).` };
+            }
+            const lenChkC = cfmt === "DECIMAL" ? v.replace(/[.,]/g, "").length : v.length;
+            if (col.min_digit && lenChkC < Number(col.min_digit)) {
               return { error: `Baris ${rIdx + 1} pada '${label}': '${ch}' minimal ${col.min_digit} karakter/digit.` };
             }
-            if (col.max_digit && v.length > Number(col.max_digit)) {
+            if (col.max_digit && lenChkC > Number(col.max_digit)) {
               return { error: `Baris ${rIdx + 1} pada '${label}': '${ch}' maksimal ${col.max_digit} karakter/digit.` };
             }
-            const cfmt = col.input_format || "PLAIN";
             if (cfmt === "EMAIL" && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) {
               return { error: `Baris ${rIdx + 1} pada '${label}': format email pada '${ch}' tidak valid.` };
             }
-            if (cfmt === "DECIMAL" && isNaN(Number(v.replace(",", ".")))) {
-              return { error: `Baris ${rIdx + 1} pada '${label}': '${ch}' harus berupa angka desimal valid.` };
+            if (cfmt === "TIME") {
+              const mt = v.match(/^([01]?\d|2[0-3]):([0-5]\d)$/);
+              if (!mt) return { error: `Baris ${rIdx + 1} pada '${label}': '${ch}' harus format waktu HH:MM.` };
+              v = `${String(mt[1]).padStart(2, "0")}:${mt[2]}`;
             }
-            v = applyTextCase_(v, col.text_case);
+            if (cfmt === "DATE" || /^\d{4}-\d{2}-\d{2}$/.test(v)) {
+              v = formatIndoDate_(v).tanggal;
+            } else if (!["DECIMAL", "TIME"].includes(cfmt)) {
+              v = applyTextCase_(v, col.text_case);
+            }
           }
           cRow[ch] = v;
         }
@@ -229,23 +299,33 @@ function validateAndNormalizeSubmission_(letter, fields, allTableCols, rawPayloa
     }
 
     if (valStr) {
-      if (Number(f.is_number_only) && !/^\d+$/.test(valStr)) {
+      const fmt = f.input_format || "PLAIN";
+      if (Number(f.is_number_only) && fmt !== "DECIMAL" && !/^\d+$/.test(valStr)) {
         return { error: `Field '${label}' hanya boleh berisi angka.` };
       }
-      if (f.min_digit && valStr.length < Number(f.min_digit)) {
+      if (fmt === "DECIMAL" && !/^\d+([.,]\d+)?$/.test(valStr)) {
+        return { error: `Field '${label}' harus berupa angka desimal valid (mis. 3,85 atau 3.85).` };
+      }
+      const lenChk = fmt === "DECIMAL" ? valStr.replace(/[.,]/g, "").length : valStr.length;
+      if (f.min_digit && lenChk < Number(f.min_digit)) {
         return { error: `Field '${label}' minimal ${f.min_digit} karakter/digit.` };
       }
-      if (f.max_digit && valStr.length > Number(f.max_digit)) {
+      if (f.max_digit && lenChk > Number(f.max_digit)) {
         return { error: `Field '${label}' maksimal ${f.max_digit} karakter/digit.` };
       }
-      const fmt = f.input_format || "PLAIN";
       if (fmt === "EMAIL" && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(valStr)) {
         return { error: `Format email pada '${label}' tidak valid.` };
       }
-      if (fmt === "DECIMAL" && isNaN(Number(valStr.replace(",", ".")))) {
-        return { error: `Field '${label}' harus berupa angka desimal valid (mis. 3.85).` };
+      if (fmt === "TIME") {
+        const mt = valStr.match(/^([01]?\d|2[0-3]):([0-5]\d)$/);
+        if (!mt) return { error: `Field '${label}' harus format waktu HH:MM.` };
+        valStr = `${String(mt[1]).padStart(2, "0")}:${mt[2]}`;
       }
-      valStr = applyTextCase_(valStr, f.text_case);
+      if (fmt === "DATE" || /^\d{4}-\d{2}-\d{2}$/.test(valStr)) {
+        valStr = formatIndoDate_(valStr).tanggal;
+      } else if (!["DECIMAL", "TIME"].includes(fmt)) {
+        valStr = applyTextCase_(valStr, f.text_case);
+      }
     }
     cleanPayload[key] = valStr;
   }
@@ -313,6 +393,32 @@ function generatePdfBlobForLetter_(sub, letter, enriched, tablesDict, signer, vi
       body.replaceText("\\{\\{Nama Kaprodi\\}\\}", signer.nama || "-");
       body.replaceText("\\{\\{NIP Kaprodi\\}\\}", signer.nip || "-");
       body.replaceText("\\{\\{Link View Surat\\}\\}", viewUrl || "");
+
+      // Auto-insert QR Code into Google Docs Template (either at {{QR}} / {{QR_CODE}} / {{QR Code}} or appended cleanly)
+      try {
+        if (typeof UrlFetchApp !== "undefined" && viewUrl) {
+          const qrUrlImg = `https://api.qrserver.com/v1/create-qr-code/?size=160x160&margin=4&data=${encodeURIComponent(viewUrl)}`;
+          const qrBlob = UrlFetchApp.fetch(qrUrlImg).getBlob().setName(`QR_${sub.nomor_ajuan}.png`);
+          let placedQr = false;
+          ["\\{\\{QR_CODE\\}\\}", "\\{\\{QR Code\\}\\}", "\\{\\{QR\\}\\}"].forEach((qrTag) => {
+            const hit = body.findText(qrTag);
+            if (hit) {
+              const el = hit.getElement();
+              const par = el.getParent().asParagraph();
+              el.asText().setText("");
+              const img = par.insertInlineImage(0, qrBlob);
+              img.setWidth(90).setHeight(90);
+              placedQr = true;
+            }
+          });
+          if (!placedQr) {
+            const pQr = body.appendParagraph("");
+            const img = pQr.appendInlineImage(qrBlob);
+            img.setWidth(85).setHeight(85);
+            body.appendParagraph(`Verifikasi Keaslian Surat: ${viewUrl}`).setFontSize(8);
+          }
+        }
+      } catch (_) {}
 
       // Append attachment tables if any
       Object.keys(tablesDict || {}).forEach((gname) => {
@@ -516,7 +622,8 @@ function finalizeAndPublishLetter_(subId, letter, baseUrl, verifiedByEmail) {
       }
     }
 
-    const viewUrl = `${baseUrl}/?page=surat&no=${encodeURIComponent(sub.nomor_ajuan)}&sig=${sub.qr_sig}`;
+    const portalBase = getPortalBaseUrl_();
+    const viewUrl = `${portalBase}/?page=surat&no=${encodeURIComponent(sub.nomor_ajuan)}&sig=${sub.qr_sig}`;
     const enriched = {
       ...payload,
       "Nomor Surat": nomorSuratResmi,
@@ -526,13 +633,19 @@ function finalizeAndPublishLetter_(subId, letter, baseUrl, verifiedByEmail) {
       Tahun: dtInfo.tahun,
       "Nama Kaprodi": resolved.kapInfo.nama_kaprodi,
       "NIP Kaprodi": resolved.kapInfo.nip_kaprodi,
+      "Link View Surat": viewUrl,
     };
+    Object.keys(enriched).forEach((ek) => {
+      if (typeof enriched[ek] === "string" && /^\d{4}-\d{2}-\d{2}$/.test(enriched[ek].trim())) {
+        enriched[ek] = formatIndoDate_(enriched[ek].trim()).tanggal;
+      }
+    });
 
     const pdfFile = generatePdfBlobForLetter_(sub, letter, enriched, tablesDict, signer, viewUrl, targetSubFolder);
     const pdfRel = `${subRel}/${pdfFile.getName()}`;
     const pdfUrl = pdfFile.getUrl();
 
-    // Record / Update Nomor Induk Surat (match by nomor_ajuan for safe yearly resets)
+    // Record / Update Nomor Induk Surat (match by nomor_ajuan, store direct Drive PDF URL!)
     const existInduk = sheetAll_(SHEETS.NOMOR_INDUK_SURAT).find(
       (n) => String(n.nomor_ajuan) === String(sub.nomor_ajuan)
     );
@@ -543,7 +656,7 @@ function finalizeAndPublishLetter_(subId, letter, baseUrl, verifiedByEmail) {
         nomor_surat_resmi: nomorSuratResmi,
         status: "Surat Terbit",
         view_url: viewUrl,
-        pdf_rel_path: pdfRel,
+        pdf_rel_path: pdfUrl || pdfRel,
         subfolder_rel_path: subRel,
       });
     } else {
@@ -558,7 +671,7 @@ function finalizeAndPublishLetter_(subId, letter, baseUrl, verifiedByEmail) {
         issued_at: nowStr_(),
         status: "Surat Terbit",
         view_url: viewUrl,
-        pdf_rel_path: pdfRel,
+        pdf_rel_path: pdfUrl || pdfRel,
         subfolder_rel_path: subRel,
       });
     }
@@ -582,7 +695,7 @@ function finalizeAndPublishLetter_(subId, letter, baseUrl, verifiedByEmail) {
       updated_at: nowStr_(),
     });
 
-    // Send email via MailApp
+    // Send branded HTML email via MailApp (guaranteed View Surat + PDF Drive links)
     const evars = {
       "Nama Lengkap": sub.nama_pemohon,
       "NIM Mahasiswa": sub.nim_pemohon,
@@ -592,9 +705,23 @@ function finalizeAndPublishLetter_(subId, letter, baseUrl, verifiedByEmail) {
       "Link View Surat": viewUrl,
       Catatan: sub.catatan || "-",
     };
-    const subj = renderTemplateVars_(letter.email_subject_approved || `[Terbit] ${letter.nama_surat}`, evars);
-    const body = renderTemplateVars_(letter.email_body_approved || "Surat terbit: {{Link PDF}}", evars);
-    sendEmailAndLog_(sub.email_pemohon, subj, body, "Diterima", sub.nomor_ajuan);
+    const subj = renderTemplateVars_(letter.email_subject_approved || `[Terbit] ${letter.nama_surat} - {{Nomor Ajuan}}`, evars);
+    let body = renderTemplateVars_(
+      letter.email_body_approved || `Yth. ${sub.nama_pemohon},\n\nSurat Anda telah terbit.\nNomor Surat: ${nomorSuratResmi}\nLink PDF (Google Drive): ${pdfUrl}\nView Surat (Verifikasi): ${viewUrl}`,
+      evars
+    );
+    if (viewUrl && !body.includes(viewUrl)) {
+      body += `\n\nView Surat (Verifikasi): ${viewUrl}`;
+    }
+    if (pdfUrl && !body.includes(pdfUrl)) {
+      body += `\nUnduh PDF Resmi (Google Drive): ${pdfUrl}`;
+    }
+    sendEmailAndLog_(sub.email_pemohon, subj, body, "Diterima", sub.nomor_ajuan, {
+      viewUrl,
+      pdfUrl,
+      nomorAjuan: sub.nomor_ajuan,
+      nomorSurat: nomorSuratResmi,
+    });
 
     return {
       nomor_ajuan: sub.nomor_ajuan,

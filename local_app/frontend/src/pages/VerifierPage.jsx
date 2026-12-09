@@ -23,36 +23,46 @@ export default function VerifierPage({ embedded = false }) {
   const [loadingUsers, setLoadingUsers] = useState(false);
   const [actingUserId, setActingUserId] = useState(null);
 
-  const loadQueue = async () => {
-    setLoading(true);
+  const loadQueue = async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
-      const d = await apiRequest("/api/verifier/queue");
+      const d = await apiRequest("/api/verifier/queue", { silent });
       setQueue(d.queue || []);
     } catch (err) {
-      toast(err.message, "err");
+      if (!silent) toast(err.message, "err");
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
-  const loadUsers = async () => {
+  const loadUsers = async (silent = false) => {
     if (!canVerifyUsers) return;
-    setLoadingUsers(true);
+    if (!silent) setLoadingUsers(true);
     try {
-      const d = await apiRequest("/api/verifier/users");
+      const d = await apiRequest("/api/verifier/users", { silent });
       setPendingUsers(d.users || []);
       setPendingUserCnt(Number(d.pending_count || 0));
     } catch (err) {
-      toast(err.message, "err");
+      if (!silent) toast(err.message, "err");
     } finally {
-      setLoadingUsers(false);
+      if (!silent) setLoadingUsers(false);
     }
   };
 
   useEffect(() => {
-    loadQueue();
-    if (canVerifyUsers) loadUsers();
+    loadQueue(false);
+    if (canVerifyUsers) loadUsers(false);
   }, [canVerifyUsers]);
+
+  useEffect(() => {
+    const id = setInterval(() => {
+      if (document.visibilityState === "visible" && !selected && actingUserId === null) {
+        loadQueue(true);
+        if (canVerifyUsers) loadUsers(true);
+      }
+    }, 3500);
+    return () => clearInterval(id);
+  }, [canVerifyUsers, selected, actingUserId]);
 
   const handleUserDecision = async (uItem, decision) => {
     let catatan = "";

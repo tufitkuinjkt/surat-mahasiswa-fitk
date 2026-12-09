@@ -159,6 +159,13 @@ export function AppProvider({ children }) {
         navigate("login");
         return;
       }
+      if (["SUPERADMIN", "DOSEN"].includes(user.role_code)) {
+        toast(
+          "Akun Admin dan Dosen tidak memiliki akses pengisian surat. Layanan ini khusus pemohon mahasiswa.",
+          "warn"
+        );
+        return;
+      }
       setFormModalState({ open: true, letter, reviseSub });
     },
     [user, navigate, toast]

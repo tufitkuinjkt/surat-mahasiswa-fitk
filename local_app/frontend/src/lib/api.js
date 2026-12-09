@@ -130,14 +130,54 @@ export async function apiRequest(url, options = {}) {
   }
 }
 
-export function applyTextCase(value, mode) {
-  const str = String(value || "");
+export function applyTextCase(value, mode, preserveTrailingSpace = false) {
+  const str = String(value ?? "");
   if (mode === "UPPER") return str.toUpperCase();
   if (mode === "LOWER") return str.toLowerCase();
   if (mode === "TITLE") {
-    return str.replace(/\S+/g, (w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase());
+    const out = str.replace(/\S+/g, (w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase());
+    return preserveTrailingSpace ? out : out.trim();
   }
   return str;
+}
+
+const INDO_MONTHS = [
+  "",
+  "Januari",
+  "Februari",
+  "Maret",
+  "April",
+  "Mei",
+  "Juni",
+  "Juli",
+  "Agustus",
+  "September",
+  "Oktober",
+  "November",
+  "Desember",
+];
+
+export function formatDateIndoDisplay(val) {
+  const s = String(val ?? "").trim();
+  const mIso = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (mIso) {
+    const mIdx = parseInt(mIso[2], 10);
+    return `${parseInt(mIso[3], 10)} ${INDO_MONTHS[mIdx] || mIso[2]} ${mIso[1]}`;
+  }
+  return s;
+}
+
+export function toIsoDateInput(val) {
+  const s = String(val ?? "").trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const mIndo = s.match(/^(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})$/);
+  if (mIndo) {
+    const mIdx = INDO_MONTHS.findIndex((nm) => nm.toLowerCase() === mIndo[2].toLowerCase());
+    if (mIdx > 0) {
+      return `${mIndo[3]}-${String(mIdx).padStart(2, "0")}-${String(mIndo[1]).padStart(2, "0")}`;
+    }
+  }
+  return "";
 }
 
 export function extractOtherText(val, rawOther = "") {

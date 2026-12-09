@@ -6,11 +6,16 @@ import Card from "../ui/Card";
 import Button from "../ui/Button";
 import { FieldLabel, Input } from "../ui/Input";
 
+const ROMAN_M = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII"];
+
 export default function AdminSettingsTab() {
   const { toast, refreshPublicData } = useApp();
   const [form, setForm] = useState({
     portal_base_url: "https://surat-mahasiswa-fitk.pages.dev",
     nomor_induk_last: 227,
+    last_nomor_surat_resmi: "",
+    nomor_surat_pattern_default: "B-{{NOMOR}}/F1/KM.01.3/{{BULAN_ROMAWI}}/{{TAHUN}}",
+    next_nomor_surat_preview: "",
   });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -20,10 +25,15 @@ export default function AdminSettingsTab() {
     try {
       const d = await apiRequest("/api/admin/settings");
       if (d?.settings) {
-        setForm({
+        setForm((p) => ({
+          ...p,
+          ...d.settings,
           portal_base_url: d.settings.portal_base_url || "https://surat-mahasiswa-fitk.pages.dev",
           nomor_induk_last: d.settings.nomor_induk_last ?? 227,
-        });
+          nomor_surat_pattern_default:
+            d.settings.nomor_surat_pattern_default ||
+            "B-{{NOMOR}}/F1/KM.01.3/{{BULAN_ROMAWI}}/{{TAHUN}}",
+        }));
       }
     } catch (err) {
       toast(err.message, "err");
@@ -45,10 +55,11 @@ export default function AdminSettingsTab() {
         body: {
           portal_base_url: String(form.portal_base_url || "").trim().replace(/\/$/, ""),
           nomor_induk_last: Math.max(0, parseInt(form.nomor_induk_last, 10) || 0),
+          nomor_surat_pattern_default: String(form.nomor_surat_pattern_default || "").trim(),
         },
       });
       if (res?.settings) {
-        setForm(res.settings);
+        setForm((p) => ({ ...p, ...res.settings }));
       }
       toast(res.message || "Pengaturan sistem berhasil disimpan.");
       await refreshPublicData(true);
@@ -79,7 +90,26 @@ export default function AdminSettingsTab() {
     );
   }
 
-  const cleanPreviewUrl = `${String(form.portal_base_url || "https://surat-mahasiswa-fitk.pages.dev").replace(/\/$/, "")}/?page=login`;
+  const now = new Date();
+  const nextNum = Math.max(0, parseInt(form.nomor_induk_last, 10) || 0) + 1;
+  const bulR = ROMAN_M[now.getMonth() + 1] || "XII";
+  const bul2 = String(now.getMonth() + 1).padStart(2, "0");
+  const thn = String(now.getFullYear());
+  const liveContinuationPreview = String(
+    form.nomor_surat_pattern_default || "B-{{NOMOR}}/F1/KM.01.3/{{BULAN_ROMAWI}}/{{TAHUN}}"
+  )
+    .split("{{NOMOR}}")
+    .join(String(nextNum))
+    .split("{{BULAN_ROMAWI}}")
+    .join(bulR)
+    .split("{{BULAN_ANGKA}}")
+    .join(bul2)
+    .split("{{TAHUN}}")
+    .join(thn);
+
+  const cleanPreviewUrl = `${String(
+    form.portal_base_url || "https://surat-mahasiswa-fitk.pages.dev"
+  ).replace(/\/$/, "")}/?page=login`;
 
   return (
     <Card className="max-w-3xl">
@@ -92,7 +122,7 @@ export default function AdminSettingsTab() {
             Pengaturan Sistem &amp; Penomoran Tahunan
           </h3>
           <p className="text-xs text-slate-500">
-            Atur domain portal tautan email reset password dan reset Nomor Induk Surat tiap pergantian tahun.
+            Atur domain portal tautan email/QR dan baca atau reset lanjutan Nomor Surat Resmi tiap pergantian tahun.
           </p>
         </div>
       </div>
@@ -101,11 +131,11 @@ export default function AdminSettingsTab() {
         <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50/50 space-y-3">
           <div className="flex items-center gap-2 text-xs font-extrabold text-slate-800">
             <Link2 className="w-4 h-4 text-brand-600" />
-            <span>Tautan Portal pada Email Reset Password &amp; Verifikasi</span>
+            <span>URL Portal (Tautan Email Reset Password, View Surat &amp; QR Code)</span>
           </div>
           <FieldLabel
             label="URL Dasar Portal Frontend"
-            hint={`Contoh tampilan tautan di email: ${cleanPreviewUrl}`}
+            hint={`Tautan email & QR otomatis mengarah ke: ${cleanPreviewUrl}`}
             required
           >
             <Input
@@ -118,29 +148,56 @@ export default function AdminSettingsTab() {
           </FieldLabel>
         </div>
 
-        <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50/50 space-y-3">
+        <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50/50 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-xs font-extrabold text-slate-800">
               <Hash className="w-4 h-4 text-brand-600" />
-              <span>Counter Nomor Induk Surat Terakhir</span>
+              <span>Counter &amp; Lanjutan Nomor Induk Surat</span>
             </div>
             <Button type="button" variant="outline" size="xs" onClick={handleResetYearly}>
               <RotateCcw className="w-3.5 h-3.5" /> Reset ke 0 (Tahun Baru)
             </Button>
           </div>
-          <FieldLabel
-            label="Nomor Induk Terakhir Saat Ini"
-            hint={`Surat berikutnya yang terbit otomatis mendapat nomor urut ${Number(form.nomor_induk_last || 0) + 1}.`}
-            required
-          >
-            <Input
-              type="number"
-              min={0}
-              value={form.nomor_induk_last}
-              onChange={(e) => setForm((p) => ({ ...p, nomor_induk_last: e.target.value }))}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <div className="p-3 rounded-xl bg-white border border-slate-200">
+              <div className="text-[11px] font-semibold text-slate-400">Nomor Surat Terakhir Terbit</div>
+              <div className="font-extrabold text-slate-900 mt-0.5 break-all">
+                {form.last_nomor_surat_resmi || "-"}
+              </div>
+            </div>
+            <div className="p-3 rounded-xl bg-brand-50/60 border border-brand-200">
+              <div className="text-[11px] font-semibold text-brand-700">Terusan Nomor Surat Berikutnya</div>
+              <div className="font-extrabold text-brand-800 mt-0.5 break-all">
+                {liveContinuationPreview}
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <FieldLabel
+              label="Nomor Induk Terakhir Saat Ini"
+              hint={`Nomor urut berikutnya: ${nextNum}`}
               required
-            />
-          </FieldLabel>
+            >
+              <Input
+                type="number"
+                min={0}
+                value={form.nomor_induk_last}
+                onChange={(e) => setForm((p) => ({ ...p, nomor_induk_last: e.target.value }))}
+                required
+              />
+            </FieldLabel>
+            <FieldLabel label="Pola Default Terusan Nomor Surat">
+              <Input
+                value={form.nomor_surat_pattern_default || ""}
+                onChange={(e) =>
+                  setForm((p) => ({ ...p, nomor_surat_pattern_default: e.target.value }))
+                }
+                placeholder="B-{{NOMOR}}/F1/KM.01.3/{{BULAN_ROMAWI}}/{{TAHUN}}"
+              />
+            </FieldLabel>
+          </div>
         </div>
 
         <div className="flex justify-end pt-2">

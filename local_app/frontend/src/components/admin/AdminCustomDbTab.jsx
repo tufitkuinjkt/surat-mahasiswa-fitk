@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Database, Plus, Search, Trash2 } from "lucide-react";
+import { Database, Edit3, Plus, Search, Trash2, Upload, X } from "lucide-react";
 import { useApp } from "../../context/AppContext";
 import { apiRequest } from "../../lib/api";
 import Card from "../ui/Card";
@@ -18,13 +18,15 @@ export default function AdminCustomDbTab() {
   const [newMaster, setNewMaster] = useState({ master_code: "", master_name: "", columns: "Nama,Keterangan" });
 
   const [itemModal, setItemModal] = useState({ open: false, master: null, values: {} });
-  const [simpleModal, setSimpleModal] = useState({ open: false, kind: "", data: {} });
+  const [simpleModal, setSimpleModal] = useState({ open: false, kind: "", data: {}, editId: null });
+  const [saving, setSaving] = useState(false);
 
   const customList = Object.values(masters.custom_masters || {}).filter((x) => !x.is_system);
 
   const subTabs = [
     ["prodi", `Master Prodi (${(masters.prodi || []).length})`],
     ["kaprodi", `Master Kaprodi (${(masters.kaprodi || []).length})`],
+    ["pejabat", `Master Pejabat (${(masters.pejabat || []).length})`],
     ["dosen", `Master Dosen (${(masters.dosen || []).length})`],
     ["wilayah", "Master Wilayah (83.762)"],
     ["custom", `Custom Master Builder (${customList.length})`],
@@ -87,14 +89,32 @@ export default function AdminCustomDbTab() {
 
   const handleSaveSimpleMaster = async (e) => {
     e.preventDefault();
+    setSaving(true);
     try {
-      await apiRequest(`/api/admin/master/${simpleModal.kind}`, {
-        method: "POST",
+      const isEditPejabat = simpleModal.kind === "pejabat" && simpleModal.editId;
+      const url = isEditPejabat
+        ? `/api/admin/master/pejabat/${simpleModal.editId}`
+        : `/api/admin/master/${simpleModal.kind}`;
+      await apiRequest(url, {
+        method: isEditPejabat ? "PUT" : "POST",
         body: simpleModal.data,
       });
       toast("Data master berhasil disimpan.");
-      setSimpleModal({ open: false, kind: "", data: {} });
-      await refreshPublicData();
+      setSimpleModal({ open: false, kind: "", data: {}, editId: null });
+      await refreshPublicData(true);
+    } catch (err) {
+      toast(err.message, "err");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeletePejabat = async (p) => {
+    if (!window.confirm(`Hapus pejabat ${p.nama_pejabat} (${p.kode})?`)) return;
+    try {
+      await apiRequest(`/api/admin/master/pejabat/${p.id}`, { method: "DELETE" });
+      toast("Pejabat berhasil dihapus.");
+      await refreshPublicData(true);
     } catch (err) {
       toast(err.message, "err");
     }
@@ -197,6 +217,126 @@ export default function AdminCustomDbTab() {
                     <td className="px-3.5 py-2.5">{k.email}</td>
                   </tr>
                 ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {subTab === "pejabat" && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-base font-extrabold text-slate-900">
+                Master Pejabat Penandatangan &amp; TTD ({(masters.pejabat || []).length})
+              </h3>
+              <p className="text-xs text-slate-500">
+                Kelola daftar pejabat penandatangan surat beserta unggahan/aset tanda tangannya, atau tambah manual.
+              </p>
+            </div>
+            <Button
+              size="sm"
+              onClick={() =>
+                setSimpleModal({
+                  open: true,
+                  kind: "pejabat",
+                  editId: null,
+                  data: {
+                    kode: "",
+                    a_n: "a.n. Dekan",
+                    jabatan: "",
+                    nama_pejabat: "",
+                    nip: "",
+                    pangkat_gol: "",
+                    ttd_asset: "",
+                    ttd_base64: "",
+                  },
+                })
+              }
+            >
+              <Plus className="w-4 h-4" /> Tambah Pejabat
+            </Button>
+          </div>
+          <div className="overflow-x-auto border border-slate-200 rounded-xl">
+            <table className="w-full text-xs text-left">
+              <thead className="bg-slate-50 border-b border-slate-200">
+                <tr>
+                  <th className="px-3.5 py-2.5">Kode</th>
+                  <th className="px-3.5 py-2.5">Jabatan &amp; a.n.</th>
+                  <th className="px-3.5 py-2.5">Nama Pejabat &amp; NIP</th>
+                  <th className="px-3.5 py-2.5">Tanda Tangan</th>
+                  <th className="px-3.5 py-2.5 text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {(masters.pejabat || []).map((pj) => {
+                  const ttdSrc = !pj.ttd_asset
+                    ? ""
+                    : pj.ttd_asset.startsWith("http") || pj.ttd_asset.startsWith("data:")
+                    ? pj.ttd_asset
+                    : `/images/${pj.ttd_asset}`;
+                  return (
+                    <tr key={pj.id || pj.kode} className="hover:bg-slate-50/70">
+                      <td className="px-3.5 py-2.5">
+                        <Badge tone="teal">{pj.kode}</Badge>
+                      </td>
+                      <td className="px-3.5 py-2.5">
+                        <div className="font-semibold text-slate-800">{pj.jabatan}</div>
+                        <div className="text-[11px] text-slate-500">{pj.a_n || "-"}</div>
+                      </td>
+                      <td className="px-3.5 py-2.5">
+                        <div className="font-bold text-slate-900">{pj.nama_pejabat}</div>
+                        <div className="text-[11px] text-slate-500">
+                          NIP. {pj.nip || "-"} {pj.pangkat_gol ? `• ${pj.pangkat_gol}` : ""}
+                        </div>
+                      </td>
+                      <td className="px-3.5 py-2.5">
+                        {ttdSrc ? (
+                          <div className="inline-flex items-center gap-2">
+                            <img
+                              src={ttdSrc}
+                              alt={`TTD ${pj.nama_pejabat}`}
+                              className="h-10 max-w-[110px] object-contain border border-slate-200 rounded-lg bg-white p-1"
+                              onError={(e) => {
+                                e.currentTarget.style.display = "none";
+                              }}
+                            />
+                            <span className="text-[10px] text-slate-400 truncate max-w-[100px]">
+                              {pj.ttd_asset}
+                            </span>
+                          </div>
+                        ) : (
+                          <span className="text-slate-400">Belum ada TTD</span>
+                        )}
+                      </td>
+                      <td className="px-3.5 py-2.5 text-right">
+                        <div className="inline-flex gap-1">
+                          <Button
+                            variant="outline"
+                            size="xs"
+                            onClick={() =>
+                              setSimpleModal({
+                                open: true,
+                                kind: "pejabat",
+                                editId: pj.id,
+                                data: { ...pj, ttd_base64: "" },
+                              })
+                            }
+                          >
+                            <Edit3 className="w-3 h-3" /> Edit
+                          </Button>
+                          <Button
+                            variant="danger"
+                            size="xs"
+                            onClick={() => handleDeletePejabat(pj)}
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -444,12 +584,12 @@ export default function AdminCustomDbTab() {
         </form>
       </Modal>
 
-      {/* Modal Simple Master (Prodi/Kaprodi/Dosen) */}
+      {/* Modal Simple Master (Prodi/Kaprodi/Pejabat/Dosen) */}
       <Modal
         open={simpleModal.open}
-        onClose={() => setSimpleModal({ open: false, kind: "", data: {} })}
-        title={`Tambah Master ${simpleModal.kind.toUpperCase()}`}
-        maxWidth="max-w-md"
+        onClose={() => setSimpleModal({ open: false, kind: "", data: {}, editId: null })}
+        title={`${simpleModal.editId ? "Edit" : "Tambah"} Master ${simpleModal.kind.toUpperCase()}`}
+        maxWidth="max-w-lg"
       >
         <form onSubmit={handleSaveSimpleMaster} className="space-y-4">
           {simpleModal.kind === "prodi" && (
@@ -537,6 +677,124 @@ export default function AdminCustomDbTab() {
               </FieldLabel>
             </>
           )}
+          {simpleModal.kind === "pejabat" && (
+            <>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <FieldLabel label="Kode Pejabat (Tanpa Spasi)" required>
+                  <Input
+                    placeholder="DEKAN / WD1 / KABAG_TU"
+                    value={simpleModal.data.kode || ""}
+                    onChange={(e) =>
+                      setSimpleModal((p) => ({
+                        ...p,
+                        data: { ...p.data, kode: e.target.value.toUpperCase() },
+                      }))
+                    }
+                    required
+                  />
+                </FieldLabel>
+                <FieldLabel label="Atas Nama (a.n.)">
+                  <Input
+                    placeholder="a.n. Dekan"
+                    value={simpleModal.data.a_n || ""}
+                    onChange={(e) =>
+                      setSimpleModal((p) => ({ ...p, data: { ...p.data, a_n: e.target.value } }))
+                    }
+                  />
+                </FieldLabel>
+              </div>
+              <FieldLabel label="Jabatan Resmi" required>
+                <Input
+                  placeholder="Wakil Dekan Bidang Akademik"
+                  value={simpleModal.data.jabatan || ""}
+                  onChange={(e) =>
+                    setSimpleModal((p) => ({ ...p, data: { ...p.data, jabatan: e.target.value } }))
+                  }
+                  required
+                />
+              </FieldLabel>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <FieldLabel label="Nama Lengkap Pejabat &amp; Gelar" required>
+                  <Input
+                    value={simpleModal.data.nama_pejabat || ""}
+                    onChange={(e) =>
+                      setSimpleModal((p) => ({
+                        ...p,
+                        data: { ...p.data, nama_pejabat: e.target.value },
+                      }))
+                    }
+                    required
+                  />
+                </FieldLabel>
+                <FieldLabel label="NIP" required>
+                  <Input
+                    value={simpleModal.data.nip || ""}
+                    onChange={(e) =>
+                      setSimpleModal((p) => ({ ...p, data: { ...p.data, nip: e.target.value } }))
+                    }
+                    required
+                  />
+                </FieldLabel>
+              </div>
+              <FieldLabel label="Upload Tanda Tangan (PNG/JPG) atau Nama File Aset Manual">
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-brand-50 border border-brand-200 text-xs font-bold text-brand-700 cursor-pointer hover:bg-brand-100">
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>Upload Gambar TTD</span>
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        className="sr-only"
+                        onChange={(e) => {
+                          const fl = e.target.files?.[0];
+                          e.target.value = "";
+                          if (!fl) return;
+                          const rd = new FileReader();
+                          rd.onload = () => {
+                            setSimpleModal((p) => ({
+                              ...p,
+                              data: {
+                                ...p.data,
+                                ttd_base64: rd.result,
+                                ttd_asset: fl.name,
+                              },
+                            }));
+                          };
+                          rd.readAsDataURL(fl);
+                        }}
+                      />
+                    </label>
+                    {(simpleModal.data.ttd_base64 || simpleModal.data.ttd_asset) && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSimpleModal((p) => ({
+                            ...p,
+                            data: { ...p.data, ttd_base64: "", ttd_asset: "" },
+                          }))
+                        }
+                        className="p-1.5 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100"
+                        title="Hapus Tanda Tangan"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                  <Input
+                    placeholder="Opsional: nama file manual mis. ttd_wd1.png"
+                    value={simpleModal.data.ttd_asset || ""}
+                    onChange={(e) =>
+                      setSimpleModal((p) => ({
+                        ...p,
+                        data: { ...p.data, ttd_asset: e.target.value },
+                      }))
+                    }
+                  />
+                </div>
+              </FieldLabel>
+            </>
+          )}
           {simpleModal.kind === "dosen" && (
             <>
               <FieldLabel label="Nama Pegawai & Gelar" required>
@@ -575,11 +833,13 @@ export default function AdminCustomDbTab() {
           <div className="flex justify-end gap-2 pt-2">
             <Button
               variant="outline"
-              onClick={() => setSimpleModal({ open: false, kind: "", data: {} })}
+              onClick={() => setSimpleModal({ open: false, kind: "", data: {}, editId: null })}
             >
               Batal
             </Button>
-            <Button type="submit">Simpan</Button>
+            <Button type="submit" loading={saving}>
+              {saving ? "Menyimpan..." : "Simpan"}
+            </Button>
           </div>
         </form>
       </Modal>

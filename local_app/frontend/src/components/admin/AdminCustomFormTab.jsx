@@ -2,11 +2,13 @@ import React, { useEffect, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
+  Copy,
   Edit3,
   FileCode2,
   Plus,
   Save,
   Trash2,
+  X,
 } from "lucide-react";
 import { useApp } from "../../context/AppContext";
 import { apiRequest } from "../../lib/api";
@@ -15,6 +17,41 @@ import Button from "../ui/Button";
 import Badge from "../ui/Badge";
 import Modal from "../ui/Modal";
 import { FieldLabel, Input, Select, Textarea } from "../ui/Input";
+
+function deriveUiKind(item) {
+  if (!item) return "TEKS";
+  if (item.category === "UPLOAD") return "UPLOAD";
+  if (item.category === "COLUMN_GROUP") return "COLUMN_GROUP";
+  const fmt = item.input_format || "PLAIN";
+  if (fmt === "DATE") return "TANGGAL";
+  if (fmt === "TIME") return "WAKTU";
+  if (fmt === "EMAIL") return "EMAIL";
+  if (fmt === "DECIMAL" || Boolean(item.is_number_only)) return "ANGKA";
+  if (["DROPDOWN", "RADIO", "CHECKBOX", "CASCADE"].includes(item.sub_type)) return "PILIHAN";
+  return "TEKS";
+}
+
+function patchByUiKind(kind) {
+  switch (kind) {
+    case "UPLOAD":
+      return { category: "UPLOAD", sub_type: "SHORT_TEXT", is_number_only: 0, input_format: "PLAIN" };
+    case "COLUMN_GROUP":
+      return { category: "COLUMN_GROUP", sub_type: "TABLE_GROUP", is_number_only: 0, input_format: "PLAIN" };
+    case "PILIHAN":
+      return { category: "TEXT", sub_type: "DROPDOWN", is_number_only: 0, input_format: "PLAIN" };
+    case "ANGKA":
+      return { category: "TEXT", sub_type: "SHORT_TEXT", is_number_only: 1, input_format: "PLAIN", text_case: "NONE" };
+    case "TANGGAL":
+      return { category: "TEXT", sub_type: "SHORT_TEXT", is_number_only: 0, input_format: "DATE", text_case: "NONE" };
+    case "WAKTU":
+      return { category: "TEXT", sub_type: "SHORT_TEXT", is_number_only: 0, input_format: "TIME", text_case: "NONE" };
+    case "EMAIL":
+      return { category: "TEXT", sub_type: "SHORT_TEXT", is_number_only: 0, input_format: "EMAIL", text_case: "LOWER" };
+    case "TEKS":
+    default:
+      return { category: "TEXT", sub_type: "SHORT_TEXT", is_number_only: 0, input_format: "PLAIN" };
+  }
+}
 
 export default function AdminCustomFormTab() {
   const { masters, refreshPublicData, toast } = useApp();
@@ -34,6 +71,7 @@ export default function AdminCustomFormTab() {
     requires_validation: true,
     verifier_type: "AKADEMIK",
   });
+  const [dupModal, setDupModal] = useState({ open: false, source: null, kode: "", nama_surat: "" });
 
   // Field Editor Modal
   const [fieldModal, setFieldModal] = useState({ open: false, idx: -1, field: null });
@@ -49,6 +87,9 @@ export default function AdminCustomFormTab() {
       const copy = JSON.parse(JSON.stringify(found));
       copy.template_body = JSON.parse(copy.template_body_json || "{}");
       setDraft(copy);
+    } else {
+      setSelectedId(null);
+      setDraft(null);
     }
   };
 
@@ -133,6 +174,64 @@ export default function AdminCustomFormTab() {
     }
   };
 
+  const handleDuplicateLetter = async (e) => {
+    e.preventDefault();
+    if (!dupModal.source) return;
+    setSaving(true);
+    try {
+      const src = dupModal.source;
+      const tplBody =
+        typeof src.template_body === "object"
+          ? src.template_body
+          : JSON.parse(src.template_body_json || "{}");
+      const cleanFields = (src.fields || []).map((f) => ({
+        ...f,
+        custom_options: f.custom_options || JSON.parse(f.custom_options_json || "[]"),
+        columns: (f.columns || []).map((c) => ({
+          ...c,
+          custom_options: c.custom_options || JSON.parse(c.custom_options_json || "[]"),
+        })),
+      }));
+      const res = await apiRequest("/api/admin/letters", {
+        method: "POST",
+        body: {
+          ...src,
+          kode: dupModal.kode,
+          nama_surat: dupModal.nama_surat,
+          template_body: tplBody,
+          fields: cleanFields,
+        },
+      });
+      toast(`Surat berhasil diduplikasi sebagai '${dupModal.kode}'!`);
+      setDupModal({ open: false, source: null, kode: "", nama_surat: "" });
+      await Promise.all([loadAdminLetters(res.id), refreshPublicData(true)]);
+    } catch (err) {
+      toast(err.message, "err");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeleteLetter = async (lt) => {
+    if (
+      !window.confirm(
+        `Hapus format surat "${lt.nama_surat}" (${lt.kode})? Tindakan ini tidak dapat dibatalkan.`
+      )
+    ) {
+      return;
+    }
+    setSaving(true);
+    try {
+      const res = await apiRequest(`/api/admin/letters/${lt.id}`, { method: "DELETE" });
+      toast(res.message);
+      await Promise.all([loadAdminLetters(null), refreshPublicData(true)]);
+    } catch (err) {
+      toast(err.message, "err");
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleSaveAll = async () => {
     if (!draft) return;
     setSaving(true);
@@ -174,6 +273,16 @@ export default function AdminCustomFormTab() {
       ...p,
       fields: (p.fields || []).filter((_, i) => i !== idx),
     }));
+  };
+
+  const duplicateField = (idx) => {
+    const src = JSON.parse(JSON.stringify(draft.fields[idx]));
+    src.label = `${src.label} (Salinan)`;
+    src.placeholder_key = `${src.placeholder_key} Salinan`;
+    const next = [...(draft.fields || [])];
+    next.splice(idx + 1, 0, src);
+    setDraft((p) => ({ ...p, fields: next }));
+    toast("Item form berhasil diduplikasi.");
   };
 
   const openFieldModal = (idx) => {
@@ -300,8 +409,8 @@ export default function AdminCustomFormTab() {
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-      {/* Sidebar: Letter Switcher */}
-      <Card className="lg:col-span-4 xl:col-span-3" padding="p-4">
+      {/* Sidebar: Wider Letter Switcher with Duplicate & Delete */}
+      <Card className="lg:col-span-5 xl:col-span-4" padding="p-4">
         <div className="flex items-center justify-between gap-2 mb-3">
           <h3 className="text-sm font-extrabold text-slate-900">
             Jenis Surat ({letters.length})
@@ -310,36 +419,69 @@ export default function AdminCustomFormTab() {
             <Plus className="w-3.5 h-3.5" /> Surat Baru
           </Button>
         </div>
-        <div className="space-y-2 max-h-[600px] overflow-y-auto pr-1">
+        <div className="space-y-2.5 max-h-[650px] overflow-y-auto pr-1">
           {letters.map((lt) => {
             const active = lt.id === draft?.id;
             return (
-              <button
+              <div
                 key={lt.id}
-                type="button"
-                onClick={() => selectLetter(lt)}
                 style={{ borderLeftColor: lt.theme_color_hex }}
-                className={`w-full text-left p-3 rounded-xl border border-l-4 transition ${
+                className={`p-3 rounded-xl border border-l-4 transition ${
                   active
                     ? "bg-brand-50 border-brand-400 shadow-sm"
                     : "bg-white border-slate-200 hover:bg-slate-50"
                 }`}
               >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-extrabold text-slate-900">{lt.kode}</span>
-                  <Badge tone={lt.requires_validation ? "amber" : "green"}>
-                    {lt.requires_validation ? lt.verifier_type : "AUTO"}
-                  </Badge>
+                <div className="flex items-start justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => selectLetter(lt)}
+                    className="flex-1 text-left min-w-0"
+                  >
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-xs font-extrabold text-slate-900">{lt.kode}</span>
+                      <Badge tone={lt.requires_validation ? "amber" : "green"}>
+                        {lt.requires_validation ? lt.verifier_type : "AUTO"}
+                      </Badge>
+                    </div>
+                    <div className="text-xs font-semibold text-slate-700 mt-1 break-words">
+                      {lt.nama_surat}
+                    </div>
+                  </button>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDupModal({
+                          open: true,
+                          source: lt,
+                          kode: `${lt.kode}-COPY`,
+                          nama_surat: `${lt.nama_surat} (Salinan)`,
+                        })
+                      }
+                      className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-brand-50 hover:text-brand-700"
+                      title="Duplikat Surat Ini"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteLetter(lt)}
+                      className="p-1.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100"
+                      title="Hapus Surat Ini"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
-                <div className="text-xs text-slate-600 mt-1 line-clamp-1">{lt.nama_surat}</div>
-              </button>
+              </div>
             );
           })}
         </div>
       </Card>
 
       {/* Main Builder */}
-      <div className="lg:col-span-8 xl:col-span-9">
+      <div className="lg:col-span-7 xl:col-span-8">
         {!draft && (
           <Card className="text-center py-12 space-y-3 border-dashed">
             <h3 className="text-base font-extrabold text-slate-900">Belum Ada Format Surat</h3>
@@ -364,10 +506,26 @@ export default function AdminCustomFormTab() {
                   Atur validasi, pemetaan verifikator, warna surat, folder penyimpanan, custom form, &amp; template.
                 </p>
               </div>
-              <Button variant="success" disabled={saving} onClick={handleSaveAll}>
-                <Save className="w-4 h-4" />
-                {saving ? "Menyimpan..." : "Simpan Semua Konfigurasi"}
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    setDupModal({
+                      open: true,
+                      source: draft,
+                      kode: `${draft.kode}-COPY`,
+                      nama_surat: `${draft.nama_surat} (Salinan)`,
+                    })
+                  }
+                >
+                  <Copy className="w-3.5 h-3.5" /> Duplikat Surat
+                </Button>
+                <Button variant="success" loading={saving} onClick={handleSaveAll}>
+                  <Save className="w-4 h-4" />
+                  {saving ? "Menyimpan..." : "Simpan Semua Konfigurasi"}
+                </Button>
+              </div>
             </div>
 
             <div className="flex flex-wrap gap-2 mb-5">
@@ -489,14 +647,16 @@ export default function AdminCustomFormTab() {
                       <option value="CLASSIC">Klasik Garis Kop</option>
                     </Select>
                   </FieldLabel>
-                  <FieldLabel label="Penandatangan & Mode TTD">
+                  <FieldLabel label="Penandatangan &amp; Mode TTD">
                     <Select
                       value={draft.pejabat_kode}
                       onChange={(e) => setDraft((p) => ({ ...p, pejabat_kode: e.target.value }))}
                     >
-                      <option value="KABAG_TU">Kabag TU FITK</option>
-                      <option value="WD1">Wakil Dekan Bid. Akademik</option>
-                      <option value="WD3">Wakil Dekan Bid. Kemahasiswaan</option>
+                      {(masters.pejabat || []).map((pj) => (
+                        <option key={pj.kode} value={pj.kode}>
+                          {pj.jabatan} ({pj.nama_pejabat})
+                        </option>
+                      ))}
                       <option value="KAPRODI">Ketua Program Studi (Dinamis Master Kaprodi)</option>
                     </Select>
                   </FieldLabel>
@@ -530,16 +690,23 @@ export default function AdminCustomFormTab() {
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {(draft.fields || []).map((f, idx) => {
+                        const kindLabel = deriveUiKind(f);
                         const desc =
-                          f.category === "UPLOAD"
+                          kindLabel === "UPLOAD"
                             ? `Upload (${f.allowed_extensions}, maks ${f.max_file_size_mb} MB)`
-                            : f.category === "COLUMN_GROUP"
+                            : kindLabel === "COLUMN_GROUP"
                             ? `Tabel Kolom (${(f.columns || []).length} kolom)`
+                            : kindLabel === "ANGKA"
+                            ? `Angka (${f.input_format === "DECIMAL" ? "Bisa Koma/Desimal" : "Bilangan Bulat"} • ${f.min_digit || 0}-${f.max_digit || "∞"} digit)`
+                            : kindLabel === "TANGGAL"
+                            ? "Tanggal (Format: DD MMMM YYYY)"
+                            : kindLabel === "WAKTU"
+                            ? "Waktu (Format: HH:MM)"
+                            : kindLabel === "EMAIL"
+                            ? "Email Valid (lowercase)"
                             : `${f.sub_type} • Huruf:${f.text_case} ${
-                                f.is_number_only ? "• Angka" : ""
-                              } ${f.options_source === "MASTER" ? "• Master:" + f.master_code : ""} ${
-                                f.allow_other ? "• +Lainnya" : ""
-                              }`;
+                                f.options_source === "MASTER" ? "• Master:" + f.master_code : ""
+                              } ${f.allow_other ? "• +Lainnya" : ""}`;
                         return (
                           <tr key={idx} className="hover:bg-slate-50/70">
                             <td className="px-3 py-2.5 font-bold">{idx + 1}</td>
@@ -550,7 +717,7 @@ export default function AdminCustomFormTab() {
                               </code>
                             </td>
                             <td className="px-3 py-2.5">
-                              <Badge tone="teal">{f.category}</Badge>
+                              <Badge tone="teal">{kindLabel}</Badge>
                             </td>
                             <td className="px-3 py-2.5 text-slate-600">{desc}</td>
                             <td className="px-3 py-2.5">
@@ -559,6 +726,7 @@ export default function AdminCustomFormTab() {
                                   type="button"
                                   onClick={() => moveField(idx, -1)}
                                   className="p-1.5 border border-slate-200 rounded-lg hover:bg-slate-100"
+                                  title="Geser ke atas"
                                 >
                                   <ArrowUp className="w-3.5 h-3.5" />
                                 </button>
@@ -566,13 +734,23 @@ export default function AdminCustomFormTab() {
                                   type="button"
                                   onClick={() => moveField(idx, 1)}
                                   className="p-1.5 border border-slate-200 rounded-lg hover:bg-slate-100"
+                                  title="Geser ke bawah"
                                 >
                                   <ArrowDown className="w-3.5 h-3.5" />
                                 </button>
                                 <button
                                   type="button"
+                                  onClick={() => duplicateField(idx)}
+                                  className="p-1.5 border border-slate-200 text-slate-600 bg-white rounded-lg hover:bg-brand-50 hover:text-brand-700"
+                                  title="Duplikat Baris Form"
+                                >
+                                  <Copy className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
                                   onClick={() => openFieldModal(idx)}
                                   className="p-1.5 border border-brand-200 text-brand-700 bg-brand-50 rounded-lg hover:bg-brand-100"
+                                  title="Edit Aturan"
                                 >
                                   <Edit3 className="w-3.5 h-3.5" />
                                 </button>
@@ -580,6 +758,7 @@ export default function AdminCustomFormTab() {
                                   type="button"
                                   onClick={() => deleteField(idx)}
                                   className="p-1.5 border border-rose-200 text-rose-600 bg-rose-50 rounded-lg hover:bg-rose-100"
+                                  title="Hapus"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
                                 </button>
@@ -599,20 +778,42 @@ export default function AdminCustomFormTab() {
               <div className="space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <FieldLabel label="Upload Template (.docx) — Deteksi Placeholder Otomatis">
-                    <label className="flex items-center gap-2.5 px-3.5 py-2.5 bg-slate-50 border border-dashed border-brand-300 rounded-xl cursor-pointer hover:bg-brand-50/40 text-xs font-semibold text-slate-700">
-                      <FileCode2 className="w-4 h-4 text-brand-600" />
-                      <span>
-                        {draft.template_doc_name
-                          ? `Aktif: ${draft.template_doc_name}`
-                          : "Pilih file .docx..."}
-                      </span>
-                      <input
-                        type="file"
-                        accept=".docx"
-                        className="sr-only"
-                        onChange={(e) => uploadDocxTemplate(e.target.files?.[0])}
-                      />
-                    </label>
+                    <div className="flex items-center gap-2">
+                      <label className="flex-1 flex items-center gap-2.5 px-3.5 py-2.5 bg-slate-50 border border-dashed border-brand-300 rounded-xl cursor-pointer hover:bg-brand-50/40 text-xs font-semibold text-slate-700">
+                        <FileCode2 className="w-4 h-4 text-brand-600 shrink-0" />
+                        <span className="truncate">
+                          {draft.template_doc_name
+                            ? `Aktif: ${draft.template_doc_name}`
+                            : "Pilih file .docx..."}
+                        </span>
+                        <input
+                          type="file"
+                          accept=".docx"
+                          className="sr-only"
+                          onChange={(e) => {
+                            uploadDocxTemplate(e.target.files?.[0]);
+                            e.target.value = "";
+                          }}
+                        />
+                      </label>
+                      {draft.template_doc_name && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDraft((p) => ({
+                              ...p,
+                              template_doc_name: "",
+                              _detected_placeholders: undefined,
+                            }));
+                            toast("Upload template dibatalkan.");
+                          }}
+                          className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-600 hover:bg-rose-100 shrink-0"
+                          title="Batalkan upload template"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
                     {draft._detected_placeholders && (
                       <p className="text-[11px] text-emerald-700 font-semibold mt-1">
                         Placeholder terdeteksi: {draft._detected_placeholders.join(", ") || "-"}
@@ -791,152 +992,187 @@ export default function AdminCustomFormTab() {
               </FieldLabel>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 items-end">
-              <FieldLabel label="Jenis Isian Utama">
-                <Select
-                  value={fieldModal.field.category}
-                  onChange={(e) =>
-                    setFieldModal((p) => ({ ...p, field: { ...p.field, category: e.target.value } }))
-                  }
-                >
-                  <option value="TEXT">1. Teks &amp; Pilihan (Teks Biasa / Panjang / Dropdown)</option>
-                  <option value="UPLOAD">2. Upload Berkas</option>
-                  <option value="COLUMN_GROUP">3. Form dengan Kolom (Tabel Kelompok)</option>
-                </Select>
-              </FieldLabel>
-              <label className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={Boolean(fieldModal.field.is_required)}
-                  onChange={(e) =>
-                    setFieldModal((p) => ({
-                      ...p,
-                      field: { ...p.field, is_required: e.target.checked ? 1 : 0 },
-                    }))
-                  }
-                  className="w-4 h-4 accent-brand-600"
-                />
-                Wajib Diisi User
-              </label>
-            </div>
-
-            {fieldModal.field.category === "TEXT" && (
-              <div className="space-y-4">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  <FieldLabel label="Sub-Tipe Teks / Pilihan">
-                    <Select
-                      value={fieldModal.field.sub_type}
-                      onChange={(e) =>
-                        setFieldModal((p) => ({
-                          ...p,
-                          field: { ...p.field, sub_type: e.target.value },
-                        }))
-                      }
-                    >
-                      <option value="SHORT_TEXT">Teks Biasa (1 Baris)</option>
-                      <option value="LONG_TEXT">Teks Panjang (Paragraf)</option>
-                      <option value="DROPDOWN">Pilihan: Dropdown</option>
-                      <option value="RADIO">Pilihan: Single Choice (Radio)</option>
-                      <option value="CHECKBOX">Pilihan: Multiple Choice (Checkbox)</option>
-                      <option value="CASCADE">Pilihan: Cascade Master</option>
-                    </Select>
-                  </FieldLabel>
-                  <FieldLabel label="Ketentuan Huruf">
-                    <Select
-                      value={fieldModal.field.text_case}
-                      onChange={(e) =>
-                        setFieldModal((p) => ({
-                          ...p,
-                          field: { ...p.field, text_case: e.target.value },
-                        }))
-                      }
-                    >
-                      <option value="NONE">Normal / Bebas</option>
-                      <option value="UPPER">UPPERCASE (Besar Semua)</option>
-                      <option value="LOWER">lowercase (Kecil Semua)</option>
-                      <option value="TITLE">Hanya Besar Depan (Title Case)</option>
-                    </Select>
-                  </FieldLabel>
-                </div>
-
-                {fieldModal.field.sub_type === "SHORT_TEXT" && (
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 items-end">
-                    <label className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={Boolean(fieldModal.field.is_number_only)}
+            {(() => {
+              const uiKind = deriveUiKind(fieldModal.field);
+              return (
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 items-end">
+                    <FieldLabel label="Jenis Isian Utama">
+                      <Select
+                        value={uiKind}
                         onChange={(e) =>
                           setFieldModal((p) => ({
                             ...p,
-                            field: { ...p.field, is_number_only: e.target.checked ? 1 : 0 },
+                            field: { ...p.field, ...patchByUiKind(e.target.value) },
+                          }))
+                        }
+                      >
+                        <option value="TEKS">1. Teks (Isian Singkat / Paragraf)</option>
+                        <option value="PILIHAN">2. Pilihan (Single / Multiple / Dropdown / Cascade)</option>
+                        <option value="ANGKA">3. Angka (Digit &amp; Desimal/Koma)</option>
+                        <option value="TANGGAL">4. Tanggal (Otomatis DD MMMM YYYY)</option>
+                        <option value="WAKTU">5. Waktu (Format HH:MM)</option>
+                        <option value="EMAIL">6. Email Valid</option>
+                        <option value="UPLOAD">7. Upload Berkas</option>
+                        <option value="COLUMN_GROUP">8. Form dengan Kolom Tabel</option>
+                      </Select>
+                    </FieldLabel>
+                    <label className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(fieldModal.field.is_required)}
+                        onChange={(e) =>
+                          setFieldModal((p) => ({
+                            ...p,
+                            field: { ...p.field, is_required: e.target.checked ? 1 : 0 },
                           }))
                         }
                         className="w-4 h-4 accent-brand-600"
                       />
-                      Hanya Angka
+                      Wajib Diisi User
                     </label>
-                    <FieldLabel label="Min Digit">
-                      <Input
-                        type="number"
-                        value={fieldModal.field.min_digit ?? ""}
-                        onChange={(e) =>
-                          setFieldModal((p) => ({
-                            ...p,
-                            field: { ...p.field, min_digit: e.target.value || null },
-                          }))
-                        }
-                      />
-                    </FieldLabel>
-                    <FieldLabel label="Max Digit">
-                      <Input
-                        type="number"
-                        value={fieldModal.field.max_digit ?? ""}
-                        onChange={(e) =>
-                          setFieldModal((p) => ({
-                            ...p,
-                            field: { ...p.field, max_digit: e.target.value || null },
-                          }))
-                        }
-                      />
-                    </FieldLabel>
-                    <FieldLabel label="Format Khusus">
-                      <Select
-                        value={fieldModal.field.input_format || "PLAIN"}
-                        onChange={(e) =>
-                          setFieldModal((p) => ({
-                            ...p,
-                            field: { ...p.field, input_format: e.target.value },
-                          }))
-                        }
-                      >
-                        <option value="PLAIN">Teks / Angka Biasa</option>
-                        <option value="DATE">Tanggal</option>
-                        <option value="EMAIL">Email</option>
-                        <option value="DECIMAL">Desimal (IPK)</option>
-                      </Select>
-                    </FieldLabel>
                   </div>
-                )}
 
-                {["DROPDOWN", "RADIO", "CHECKBOX", "CASCADE"].includes(
-                  fieldModal.field.sub_type
-                ) && (
-                  <div className="p-4 rounded-2xl bg-[#f6fbfc] border border-brand-100 space-y-3">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                      <FieldLabel label="Sumber Pilihan">
+                  {uiKind === "TEKS" && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 p-4 rounded-2xl bg-[#f6fbfc] border border-brand-100">
+                      <FieldLabel label="Sub-Tipe Teks">
                         <Select
-                          value={fieldModal.field.options_source || "CUSTOM"}
+                          value={
+                            fieldModal.field.sub_type === "LONG_TEXT" ? "LONG_TEXT" : "SHORT_TEXT"
+                          }
                           onChange={(e) =>
                             setFieldModal((p) => ({
                               ...p,
-                              field: { ...p.field, options_source: e.target.value },
+                              field: { ...p.field, sub_type: e.target.value },
                             }))
                           }
                         >
-                          <option value="MASTER">Dari Master Data (Custom Database)</option>
-                          <option value="CUSTOM">Buat Sendiri (Manual)</option>
+                          <option value="SHORT_TEXT">Isian Singkat (1 Baris)</option>
+                          <option value="LONG_TEXT">Paragraf / Teks Panjang</option>
                         </Select>
                       </FieldLabel>
+                      <FieldLabel label="Ketentuan Huruf (Otomatis Saat Ketik)">
+                        <Select
+                          value={fieldModal.field.text_case || "NONE"}
+                          onChange={(e) =>
+                            setFieldModal((p) => ({
+                              ...p,
+                              field: { ...p.field, text_case: e.target.value },
+                            }))
+                          }
+                        >
+                          <option value="NONE">Normal / Bebas</option>
+                          <option value="UPPER">UPPERCASE (Besar Semua)</option>
+                          <option value="LOWER">lowercase (Kecil Semua)</option>
+                          <option value="TITLE">Hanya Besar Depan (Title Case)</option>
+                        </Select>
+                      </FieldLabel>
+                    </div>
+                  )}
+
+                  {uiKind === "ANGKA" && (
+                    <div className="p-4 rounded-2xl bg-[#f6fbfc] border border-brand-100 space-y-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+                        <FieldLabel label="Min Digit">
+                          <Input
+                            type="number"
+                            value={fieldModal.field.min_digit ?? ""}
+                            onChange={(e) =>
+                              setFieldModal((p) => ({
+                                ...p,
+                                field: { ...p.field, min_digit: e.target.value || null },
+                              }))
+                            }
+                          />
+                        </FieldLabel>
+                        <FieldLabel label="Max Digit">
+                          <Input
+                            type="number"
+                            value={fieldModal.field.max_digit ?? ""}
+                            onChange={(e) =>
+                              setFieldModal((p) => ({
+                                ...p,
+                                field: { ...p.field, max_digit: e.target.value || null },
+                              }))
+                            }
+                          />
+                        </FieldLabel>
+                        <label className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-white border border-slate-200 text-xs font-bold cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={fieldModal.field.input_format === "DECIMAL"}
+                            onChange={(e) =>
+                              setFieldModal((p) => ({
+                                ...p,
+                                field: {
+                                  ...p.field,
+                                  input_format: e.target.checked ? "DECIMAL" : "PLAIN",
+                                  is_number_only: 1,
+                                },
+                              }))
+                            }
+                            className="w-4 h-4 accent-brand-600"
+                          />
+                          Pakai Koma / Desimal (mis. IPK 3,85)
+                        </label>
+                      </div>
+                    </div>
+                  )}
+
+                  {uiKind === "TANGGAL" && (
+                    <div className="p-3.5 rounded-xl bg-sky-50 border border-sky-200 text-xs text-sky-900 font-medium">
+                      Input kalender tanggal. Hasil pada PDF dan View Surat otomatis diformat ke{" "}
+                      <b>DD MMMM YYYY</b> (contoh: <b>31 Agustus 2026</b>).
+                    </div>
+                  )}
+
+                  {uiKind === "WAKTU" && (
+                    <div className="p-3.5 rounded-xl bg-sky-50 border border-sky-200 text-xs text-sky-900 font-medium">
+                      Input waktu 24 jam dengan format baku <b>HH:MM</b> (contoh: <b>09:30</b>).
+                    </div>
+                  )}
+
+                  {uiKind === "EMAIL" && (
+                    <div className="p-3.5 rounded-xl bg-sky-50 border border-sky-200 text-xs text-sky-900 font-medium">
+                      Validasi otomatis alamat email aktif dan diubah ke huruf kecil (<b>lowercase</b>).
+                    </div>
+                  )}
+
+                  {uiKind === "PILIHAN" && (
+                    <div className="p-4 rounded-2xl bg-[#f6fbfc] border border-brand-100 space-y-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                        <FieldLabel label="Model Pilihan">
+                          <Select
+                            value={fieldModal.field.sub_type || "DROPDOWN"}
+                            onChange={(e) =>
+                              setFieldModal((p) => ({
+                                ...p,
+                                field: { ...p.field, sub_type: e.target.value },
+                              }))
+                            }
+                          >
+                            <option value="RADIO">Single Choice (Radio)</option>
+                            <option value="CHECKBOX">Multiple Choice (Checkbox)</option>
+                            <option value="DROPDOWN">Dropdown</option>
+                            <option value="CASCADE">Cascade Master</option>
+                          </Select>
+                        </FieldLabel>
+                        <FieldLabel label="Sumber Pilihan">
+                          <Select
+                            value={fieldModal.field.options_source || "CUSTOM"}
+                            onChange={(e) =>
+                              setFieldModal((p) => ({
+                                ...p,
+                                field: { ...p.field, options_source: e.target.value },
+                              }))
+                            }
+                          >
+                            <option value="MASTER">Dari Master Data (Custom Database)</option>
+                            <option value="CUSTOM">Buat Sendiri (Manual)</option>
+                          </Select>
+                        </FieldLabel>
+                      </div>
+
                       {fieldModal.field.options_source === "MASTER" ? (
                         <FieldLabel label="Pilih Tabel Master">
                           <Select
@@ -969,26 +1205,26 @@ export default function AdminCustomFormTab() {
                           />
                         </FieldLabel>
                       )}
-                    </div>
 
-                    <label className="flex items-center gap-2 text-xs font-bold text-slate-800 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={Boolean(fieldModal.field.allow_other)}
-                        onChange={(e) =>
-                          setFieldModal((p) => ({
-                            ...p,
-                            field: { ...p.field, allow_other: e.target.checked ? 1 : 0 },
-                          }))
-                        }
-                        className="w-4 h-4 accent-brand-600"
-                      />
-                      Munculkan Kolom &quot;Lainnya&quot; (antisipasi opsi belum tersedia di daftar)
-                    </label>
-                  </div>
-                )}
-              </div>
-            )}
+                      <label className="flex items-center gap-2 text-xs font-bold text-slate-800 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(fieldModal.field.allow_other)}
+                          onChange={(e) =>
+                            setFieldModal((p) => ({
+                              ...p,
+                              field: { ...p.field, allow_other: e.target.checked ? 1 : 0 },
+                            }))
+                          }
+                          className="w-4 h-4 accent-brand-600"
+                        />
+                        Munculkan Kolom &quot;Lainnya&quot; (Atur Lainnya)
+                      </label>
+                    </div>
+                  )}
+                </>
+              );
+            })()}
 
             {fieldModal.field.category === "UPLOAD" && (
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 p-4 rounded-2xl bg-[#f6fbfc] border border-brand-100">
@@ -1099,7 +1335,8 @@ export default function AdminCustomFormTab() {
                       [cols[ci], cols[tgt]] = [cols[tgt], cols[ci]];
                       setFieldModal((p) => ({ ...p, field: { ...p.field, columns: cols } }));
                     };
-                    const isChoiceCol = ["DROPDOWN", "CASCADE", "RADIO"].includes(c.sub_type);
+                    const colKind = deriveUiKind(c);
+                    const isChoiceCol = colKind === "PILIHAN";
 
                     return (
                       <div
@@ -1156,47 +1393,61 @@ export default function AdminCustomFormTab() {
                           </div>
                         </div>
 
-                        {/* Baris 1: Sub-tipe & Ketentuan Huruf */}
+                        {/* Baris 1: Jenis Isian Kolom + Ketentuan Spesifik */}
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                          <FieldLabel label="Sub-Tipe Kolom">
+                          <FieldLabel label="Jenis Isian Kolom">
                             <Select
-                              value={c.sub_type || "SHORT_TEXT"}
-                              onChange={(e) => updateCol({ sub_type: e.target.value })}
+                              value={colKind}
+                              onChange={(e) => updateCol(patchByUiKind(e.target.value))}
                             >
-                              <option value="SHORT_TEXT">Teks Biasa (1 Baris)</option>
-                              <option value="LONG_TEXT">Teks Panjang</option>
-                              <option value="DROPDOWN">Pilihan: Dropdown</option>
-                              <option value="CASCADE">Pilihan: Cascade Master</option>
-                              <option value="RADIO">Pilihan: Single Choice (Radio)</option>
+                              <option value="TEKS">Teks (Singkat / Paragraf)</option>
+                              <option value="PILIHAN">Pilihan (Dropdown / Radio / Cascade)</option>
+                              <option value="ANGKA">Angka (Digit &amp; Desimal/Koma)</option>
+                              <option value="TANGGAL">Tanggal (DD MMMM YYYY)</option>
+                              <option value="WAKTU">Waktu (HH:MM)</option>
+                              <option value="EMAIL">Email</option>
                             </Select>
                           </FieldLabel>
-                          <FieldLabel label="Ketentuan Huruf">
-                            <Select
-                              value={c.text_case || "NONE"}
-                              onChange={(e) => updateCol({ text_case: e.target.value })}
-                            >
-                              <option value="NONE">Normal / Bebas</option>
-                              <option value="UPPER">UPPERCASE (Besar Semua)</option>
-                              <option value="LOWER">lowercase (Kecil Semua)</option>
-                              <option value="TITLE">Hanya Besar Depan (Title Case)</option>
-                            </Select>
-                          </FieldLabel>
+
+                          {colKind === "TEKS" && (
+                            <FieldLabel label="Model Teks &amp; Ketentuan Huruf">
+                              <div className="grid grid-cols-2 gap-2">
+                                <Select
+                                  value={c.sub_type === "LONG_TEXT" ? "LONG_TEXT" : "SHORT_TEXT"}
+                                  onChange={(e) => updateCol({ sub_type: e.target.value })}
+                                >
+                                  <option value="SHORT_TEXT">Singkat</option>
+                                  <option value="LONG_TEXT">Paragraf</option>
+                                </Select>
+                                <Select
+                                  value={c.text_case || "NONE"}
+                                  onChange={(e) => updateCol({ text_case: e.target.value })}
+                                >
+                                  <option value="NONE">Bebas</option>
+                                  <option value="UPPER">KAPITAL</option>
+                                  <option value="LOWER">kecil</option>
+                                  <option value="TITLE">Besar Depan</option>
+                                </Select>
+                              </div>
+                            </FieldLabel>
+                          )}
+
+                          {colKind === "PILIHAN" && (
+                            <FieldLabel label="Model Pilihan">
+                              <Select
+                                value={c.sub_type || "DROPDOWN"}
+                                onChange={(e) => updateCol({ sub_type: e.target.value })}
+                              >
+                                <option value="DROPDOWN">Dropdown</option>
+                                <option value="CASCADE">Cascade Master</option>
+                                <option value="RADIO">Single Choice (Radio)</option>
+                              </Select>
+                            </FieldLabel>
+                          )}
                         </div>
 
-                        {/* Baris 2a: Ketentuan Angka, Digit, & Format untuk Teks */}
-                        {!isChoiceCol && (
-                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 items-end">
-                            <label className="flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold cursor-pointer">
-                              <input
-                                type="checkbox"
-                                checked={Boolean(c.is_number_only)}
-                                onChange={(e) =>
-                                  updateCol({ is_number_only: e.target.checked ? 1 : 0 })
-                                }
-                                className="w-3.5 h-3.5 accent-brand-600"
-                              />
-                              Hanya Angka
-                            </label>
+                        {colKind === "ANGKA" && (
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
                             <FieldLabel label="Min Digit">
                               <Input
                                 type="number"
@@ -1211,17 +1462,20 @@ export default function AdminCustomFormTab() {
                                 onChange={(e) => updateCol({ max_digit: e.target.value })}
                               />
                             </FieldLabel>
-                            <FieldLabel label="Format Khusus">
-                              <Select
-                                value={c.input_format || "PLAIN"}
-                                onChange={(e) => updateCol({ input_format: e.target.value })}
-                              >
-                                <option value="PLAIN">Teks / Angka Biasa</option>
-                                <option value="DATE">Tanggal</option>
-                                <option value="EMAIL">Email</option>
-                                <option value="DECIMAL">Desimal (IPK)</option>
-                              </Select>
-                            </FieldLabel>
+                            <label className="flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={c.input_format === "DECIMAL"}
+                                onChange={(e) =>
+                                  updateCol({
+                                    input_format: e.target.checked ? "DECIMAL" : "PLAIN",
+                                    is_number_only: 1,
+                                  })
+                                }
+                                className="w-3.5 h-3.5 accent-brand-600"
+                              />
+                              Pakai Koma / Desimal
+                            </label>
                           </div>
                         )}
 
@@ -1310,6 +1564,48 @@ export default function AdminCustomFormTab() {
             </div>
           </form>
         )}
+      </Modal>
+
+      {/* Modal Duplicate Letter */}
+      <Modal
+        open={dupModal.open}
+        onClose={() => setDupModal({ open: false, source: null, kode: "", nama_surat: "" })}
+        title="Duplikat Format Surat"
+        subtitle={`Menyalin seluruh form, warna, & template dari '${dupModal.source?.kode || ""}'`}
+        maxWidth="max-w-md"
+      >
+        <form onSubmit={handleDuplicateLetter} className="space-y-4">
+          <FieldLabel label="Kode Surat Baru (Unik)" required>
+            <Input
+              value={dupModal.kode}
+              onChange={(e) =>
+                setDupModal((p) => ({
+                  ...p,
+                  kode: e.target.value.toUpperCase().replace(/\s+/g, "-"),
+                }))
+              }
+              required
+            />
+          </FieldLabel>
+          <FieldLabel label="Nama Surat Baru" required>
+            <Input
+              value={dupModal.nama_surat}
+              onChange={(e) => setDupModal((p) => ({ ...p, nama_surat: e.target.value }))}
+              required
+            />
+          </FieldLabel>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button
+              variant="outline"
+              onClick={() => setDupModal({ open: false, source: null, kode: "", nama_surat: "" })}
+            >
+              Batal
+            </Button>
+            <Button type="submit" loading={saving}>
+              <Copy className="w-3.5 h-3.5" /> Duplikat Sekarang
+            </Button>
+          </div>
+        </form>
       </Modal>
     </div>
   );

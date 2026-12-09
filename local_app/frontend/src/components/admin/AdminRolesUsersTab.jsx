@@ -69,8 +69,8 @@ export default function AdminRolesUsersTab() {
   });
   const [newRole, setNewRole] = useState({ role_code: "", role_name: "", description: "" });
 
-  const loadData = async (targetPage = page) => {
-    setLoading(true);
+  const loadData = async (targetPage = page, silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const qs = new URLSearchParams({
         page: String(targetPage),
@@ -80,7 +80,7 @@ export default function AdminRolesUsersTab() {
         role_code: filterRole,
         status: filterStatus,
       });
-      const d = await apiRequest(`/api/admin/users?${qs.toString()}`);
+      const d = await apiRequest(`/api/admin/users?${qs.toString()}`, { silent });
       setUsers(d.users || []);
       setRoles(d.roles || []);
       setTotalFiltered(Number(d.total ?? (d.users || []).length));
@@ -88,17 +88,34 @@ export default function AdminRolesUsersTab() {
       setPendingCount(Number(d.pending_count || 0));
       setProdiCounts(d.prodi_counts || {});
       setRoleCounts(d.role_counts || {});
-      setSelectedIds([]);
+      if (!silent) setSelectedIds([]);
     } catch (err) {
-      toast(err.message, "err");
+      if (!silent) toast(err.message, "err");
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
-    loadData(page);
+    loadData(page, false);
   }, [page, filterProdi, filterRole, filterStatus]);
+
+  useEffect(() => {
+    const id = setInterval(() => {
+      if (
+        document.visibilityState === "visible" &&
+        !userModalOpen &&
+        !editUser &&
+        !resetTarget &&
+        !roleModalOpen &&
+        !importProgress &&
+        selectedIds.length === 0
+      ) {
+        loadData(page, true);
+      }
+    }, 4500);
+    return () => clearInterval(id);
+  }, [page, filterProdi, filterRole, filterStatus, searchQ, userModalOpen, editUser, resetTarget, roleModalOpen, importProgress, selectedIds.length]);
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();

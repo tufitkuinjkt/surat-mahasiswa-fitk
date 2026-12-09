@@ -237,6 +237,9 @@ const ltRes = callApi("POST", "/api/admin/letters", {
     { label: "Email Aktif", placeholder_key: "Email Aktif", category: "TEXT", sub_type: "SHORT_TEXT", text_case: "LOWER", input_format: "EMAIL", is_required: 1 },
     { label: "Nama Lengkap", placeholder_key: "Nama Lengkap", category: "TEXT", sub_type: "SHORT_TEXT", text_case: "UPPER", is_required: 1 },
     { label: "NIM Mahasiswa", placeholder_key: "NIM Mahasiswa", category: "TEXT", sub_type: "SHORT_TEXT", is_number_only: 1, is_required: 1 },
+    { label: "IPK", placeholder_key: "IPK", category: "TEXT", sub_type: "SHORT_TEXT", is_number_only: 1, min_digit: 2, max_digit: 4, input_format: "DECIMAL", is_required: 1 },
+    { label: "Tanggal Mulai", placeholder_key: "Tanggal Mulai", category: "TEXT", sub_type: "SHORT_TEXT", input_format: "DATE", is_required: 1 },
+    { label: "Waktu", placeholder_key: "Waktu", category: "TEXT", sub_type: "SHORT_TEXT", input_format: "TIME", is_required: 1 },
     { label: "Program Studi", placeholder_key: "Program Studi", category: "TEXT", sub_type: "DROPDOWN", options_source: "MASTER", master_code: "MASTER_PRODI", is_required: 1 },
     {
       label: "Daftar Anggota",
@@ -296,6 +299,9 @@ const subRes = callApi("POST", "/api/submissions", {
     "Email Aktif": "MHS.GAS@UINJKT.AC.ID",
     "Nama Lengkap": "mahasiswa uji",
     "NIM Mahasiswa": "11220183000011",
+    IPK: "3,89",
+    "Tanggal Mulai": "2026-08-31",
+    Waktu: "09:30",
     "Program Studi": "PENDIDIKAN GURU MADRASAH IBTIDAIYAH (PGMI)",
   },
   table_rows: {
@@ -311,8 +317,32 @@ assert.ok(subRes.pdf_url.includes("drive.google.com"));
 const suratView = callApi("GET", "/api/public/surat", {}, "", `no=${encodeURIComponent(subRes.nomor_ajuan)}`);
 assert.equal(suratView.surat.validity_status, "VALID");
 assert.equal(suratView.surat.payload["Nama Lengkap"], "MAHASISWA UJI");
+assert.equal(suratView.surat.payload.IPK, "3,89");
+assert.equal(suratView.surat.payload["Tanggal Mulai"], "31 Agustus 2026");
+assert.equal(suratView.surat.payload.Waktu, "09:30");
+assert.ok(suratView.surat.qr_url.startsWith("https://surat-mahasiswa-fitk.pages.dev/?page=surat"));
 assert.equal(suratView.surat.tables["Daftar Anggota"][0].Nama, "Budi Santoso");
 assert.equal(suratView.surat.tables["Daftar Anggota"][0].Email, "budi@test.id");
+
+// Verify MailApp sent HTML email containing View Surat & Drive PDF
+const issuedMail = sentEmails.find((m) => m.subject.includes("Surat Pengujian GAS"));
+assert.ok(issuedMail && issuedMail.htmlBody && issuedMail.htmlBody.includes("Buka View Surat"));
+assert.ok(issuedMail.htmlBody.includes("drive.google.com"));
+
+// Admin stats should return direct Drive pdf_url on nomor_induk_list + last_nomor_surat_resmi
+const admStats = callApi("GET", "/api/admin/stats", {}, admTok);
+assert.ok(admStats.nomor_induk_list[0].pdf_url.includes("drive.google.com"));
+assert.ok(admStats.last_nomor_surat_resmi);
+
+// Superadmin & DOSEN blocked from submitting letters (403)
+assert.ok(callApi("POST", "/api/submissions", { letter_id: ltRes.id, payload: {} }, admTok).error);
+
+// Master Pejabat CRUD check
+callApi("POST", "/api/admin/master/pejabat", { kode: "DEKAN_GAS", jabatan: "Dekan", nama_pejabat: "Prof. Dekan", nip: "1970" }, admTok);
+const pejList = callApi("GET", "/api/masters/public").pejabat;
+const pjGas = pejList.find((p) => p.kode === "DEKAN_GAS");
+assert.ok(pjGas);
+callApi("DELETE", `/api/admin/master/pejabat/${pjGas.id}`, {}, admTok);
 
 // 6. Test Bulk Import + Excel Sheet Trigger + DOSEN role + Settings Yearly Reset
 const bulkRes = callApi("POST", "/api/admin/users/bulk-import", {
@@ -334,6 +364,9 @@ const subResetRes = callApi("POST", "/api/submissions", {
     "Email Aktif": "MHS.GAS@UINJKT.AC.ID",
     "Nama Lengkap": "mahasiswa uji",
     "NIM Mahasiswa": "11220183000011",
+    IPK: "3.92",
+    "Tanggal Mulai": "2027-01-15",
+    Waktu: "10:15",
     "Program Studi": "PENDIDIKAN GURU MADRASAH IBTIDAIYAH (PGMI)",
   },
   table_rows: {

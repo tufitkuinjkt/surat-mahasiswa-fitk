@@ -8,23 +8,32 @@ import { StatusBadge } from "../components/ui/Badge";
 import { FadeUp } from "../components/ui/Motion";
 
 export default function MyHistoryPage() {
-  const { letters, openLetterForm, navigate } = useApp();
+  const { letters, openLetterForm, formModalState, navigate } = useApp();
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  const loadMine = async () => {
-    setLoading(true);
+  const loadMine = async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
-      const d = await apiRequest("/api/submissions/mine");
+      const d = await apiRequest("/api/submissions/mine", { silent });
       setRows(d.submissions || []);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
-    loadMine();
+    loadMine(false);
   }, []);
+
+  useEffect(() => {
+    const id = setInterval(() => {
+      if (document.visibilityState === "visible" && !formModalState?.open) {
+        loadMine(true).catch(() => {});
+      }
+    }, 3500);
+    return () => clearInterval(id);
+  }, [formModalState?.open]);
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">

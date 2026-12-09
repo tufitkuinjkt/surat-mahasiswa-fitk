@@ -97,11 +97,13 @@ def run_all_tests() -> dict:
     tmp_dir = tempfile.mkdtemp(prefix="fitk_clean_e2e_")
     orig_db = db_init.DB_PATH
     orig_drive = db_init.DRIVE_ROOT
+    orig_pub_img = server.PUBLIC_IMG_DIR
     srv = None
 
     try:
         test_db = os.path.join(tmp_dir, "test.db")
         test_drive = os.path.join(tmp_dir, "drive")
+        test_pub_img = os.path.join(tmp_dir, "pub_img")
 
         src_conn = sqlite3.connect(orig_db)
         dst_conn = sqlite3.connect(test_db)
@@ -110,10 +112,12 @@ def run_all_tests() -> dict:
         dst_conn.close()
 
         shutil.copytree(orig_drive, test_drive)
+        shutil.copytree(orig_pub_img, test_pub_img)
         db_init.DB_PATH = test_db
         db_init.DRIVE_ROOT = test_drive
         server.DB_PATH = test_db
         server.DRIVE_ROOT = test_drive
+        server.PUBLIC_IMG_DIR = test_pub_img
 
         srv = server.run_server(port=0)
         port = srv.server_address[1]
@@ -270,6 +274,9 @@ def run_all_tests() -> dict:
                 {"label": "Email Aktif", "placeholder_key": "Email Aktif", "category": "TEXT", "sub_type": "SHORT_TEXT", "text_case": "LOWER", "input_format": "EMAIL", "is_required": 1},
                 {"label": "Nama Lengkap", "placeholder_key": "Nama Lengkap", "category": "TEXT", "sub_type": "SHORT_TEXT", "text_case": "UPPER", "is_required": 1},
                 {"label": "NIM Mahasiswa", "placeholder_key": "NIM Mahasiswa", "category": "TEXT", "sub_type": "SHORT_TEXT", "is_number_only": 1, "min_digit": 8, "max_digit": 14, "is_required": 1},
+                {"label": "IPK", "placeholder_key": "IPK", "category": "TEXT", "sub_type": "SHORT_TEXT", "is_number_only": 1, "min_digit": 2, "max_digit": 4, "input_format": "DECIMAL", "is_required": 1},
+                {"label": "Tanggal Mulai", "placeholder_key": "Tanggal Mulai", "category": "TEXT", "sub_type": "SHORT_TEXT", "input_format": "DATE", "is_required": 1},
+                {"label": "Waktu Hadir", "placeholder_key": "Waktu Hadir", "category": "TEXT", "sub_type": "SHORT_TEXT", "input_format": "TIME", "is_required": 1},
                 {"label": "Sumber Beasiswa", "placeholder_key": "Sumber Beasiswa", "category": "TEXT", "sub_type": "DROPDOWN", "options_source": "MASTER", "master_code": "MASTER_BEASISWA", "allow_other": 1, "is_required": 1},
                 {"label": "Upload Proposal", "placeholder_key": "Upload Proposal", "category": "UPLOAD", "allowed_extensions": "pdf", "max_file_size_mb": 1.0, "file_prefix": "PROP", "is_required": 1},
                 {
@@ -322,13 +329,27 @@ def run_all_tests() -> dict:
         }, 201)
         results["passed"].append("superadmin_custom_database_and_dynamic_letter_creation")
 
-        # 5. Test Auto-Approve + Full Column Rules + Subfolder + PDF
+        # Admin must NOT be able to fill/submit letters (403)
+        cli.login("admin@fitk.uinjkt.ac.id", "admin123")
+        cli.request("POST", "/api/submissions", {"letter_id": lt_auto["id"], "payload": {}}, 403)
+
+        # Master Pejabat CRUD (including signature upload & cleanup)
+        png_sig = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+        cli.request("POST", "/api/admin/master/pejabat", {
+            "kode": "DEKAN_TEST", "a_n": "", "jabatan": "Dekan FITK", "nama_pejabat": "Prof. Dekan Uji", "nip": "19700101", "ttd_base64": png_sig
+        }, 201)
+        _, mp_pj = cli.request("GET", "/api/masters/public", expect_status=200)
+        pej_row = next(p for p in mp_pj["pejabat"] if p["kode"] == "DEKAN_TEST")
+        assert "ttd_dekan_test.png" in pej_row["ttd_asset"]
+        cli.request("DELETE", f"/api/admin/master/pejabat/{pej_row['id']}", expect_status=200)
+
+        # 5. Test Auto-Approve + Decimal IPK Comma + Date DD MMMM YYYY + Time HH:MM + Full Column Rules
         cli.login("siti.rahma@mhs.uinjkt.ac.id", "passwordBaru456")
         mini_pdf_b64 = "data:application/pdf;base64," + base64.b64encode(b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n").decode("ascii")
         # Invalid email inside custom table column must fail 400
         cli.request("POST", "/api/submissions", {
             "letter_id": lt_auto["id"],
-            "payload": {"Email Aktif": "siti.rahma@mhs.uinjkt.ac.id", "Nama Lengkap": "siti rahmawati", "NIM Mahasiswa": "11220183000099", "Sumber Beasiswa": "Beasiswa Baznas"},
+            "payload": {"Email Aktif": "siti.rahma@mhs.uinjkt.ac.id", "Nama Lengkap": "siti rahmawati", "NIM Mahasiswa": "11220183000099", "IPK": "3,89", "Tanggal Mulai": "2026-08-31", "Waktu Hadir": "09:30", "Sumber Beasiswa": "Beasiswa Baznas"},
             "table_rows": {"Daftar Peserta": [{"Nama": "budi", "Email": "invalid-email", "HP": "0812345678", "Peran": "Ketua"}]},
             "files": {"Upload Proposal": {"name": "prop.pdf", "base64": mini_pdf_b64}},
         }, 400)
@@ -339,6 +360,9 @@ def run_all_tests() -> dict:
                 "Email Aktif": "siti.rahma@mhs.uinjkt.ac.id",
                 "Nama Lengkap": "siti rahmawati",
                 "NIM Mahasiswa": "11220183000099",
+                "IPK": "3,89",
+                "Tanggal Mulai": "2026-08-31",
+                "Waktu Hadir": "9:30",
                 "Sumber Beasiswa": "__OTHER__",
                 "Sumber Beasiswa__other": "Beasiswa Pemda Tangsel",
             },
@@ -349,6 +373,10 @@ def run_all_tests() -> dict:
         }, 201)
         assert sub_auto["status_surat"] == "Surat Terbit" and sub_auto["nomor_induk"] == 228
         _, view_auto = cli.request("GET", f"/api/public/surat?no={urllib.parse.quote(sub_auto['nomor_ajuan'])}", expect_status=200)
+        assert view_auto["surat"]["payload"]["IPK"] == "3,89"
+        assert view_auto["surat"]["payload"]["Tanggal Mulai"] == "31 Agustus 2026"
+        assert view_auto["surat"]["payload"]["Waktu Hadir"] == "09:30"
+        assert view_auto["surat"]["qr_url"].startswith("https://surat-mahasiswa-fitk.pages.dev/?page=surat")
         assert view_auto["surat"]["tables"]["Daftar Peserta"][0]["Nama"] == "Budi Santoso"
         assert view_auto["surat"]["tables"]["Daftar Peserta"][0]["Email"] == "budi@uin.ac.id"
         assert view_auto["surat"]["tables"]["Daftar Peserta"][0]["Peran"] == "Bendahara"
@@ -417,7 +445,7 @@ def run_all_tests() -> dict:
         assert paged_pgmi["total_all"] >= 4005
         assert all(u["jenjang"] for u in paged_pgmi["users"])
 
-        # Role DOSEN acts as Verifier ONLY
+        # Role DOSEN acts as Verifier ONLY & cannot submit letters (403)
         cli.request("POST", "/api/admin/users", {
             "nama_lengkap": "Dr. Dosen Verifikator",
             "nim_nip": "198201012010011009",
@@ -430,9 +458,18 @@ def run_all_tests() -> dict:
         _, dosen_q = cli.request("GET", "/api/verifier/queue", expect_status=200)
         assert isinstance(dosen_q["queue"], list)
         cli.request("GET", "/api/admin/users", expect_status=403)
+        cli.request("POST", "/api/submissions", {"letter_id": lt_auto["id"], "payload": {}}, 403)
 
-        # Edit, Reset, Bulk Action, & Yearly Nomor Induk Reset via Settings
+        # Edit, Reset, Bulk Action, Delete Letter, & Yearly Nomor Induk Reset via Settings
         cli.login("admin@fitk.uinjkt.ac.id", "admin123")
+        _, cfg_before = cli.request("GET", "/api/admin/settings", expect_status=200)
+        assert cfg_before["settings"]["last_nomor_surat_resmi"]
+        assert "231" in cfg_before["settings"]["next_nomor_surat_preview"]
+
+        # Create dummy letter & delete it to verify DELETE endpoint
+        _, lt_del = cli.request("POST", "/api/admin/letters", {"kode": "TEMP-DEL", "nama_surat": "Surat Sementara"}, 201)
+        cli.request("DELETE", f"/api/admin/letters/{lt_del['id']}", expect_status=200)
+
         cli.request("PUT", "/api/admin/settings", {
             "portal_base_url": "https://portal-baru.fitk.uinjkt.ac.id",
             "nomor_induk_last": 0,
@@ -440,6 +477,7 @@ def run_all_tests() -> dict:
         _, cfg_chk = cli.request("GET", "/api/admin/settings", expect_status=200)
         assert cfg_chk["settings"]["nomor_induk_last"] == 0
         assert cfg_chk["settings"]["portal_base_url"] == "https://portal-baru.fitk.uinjkt.ac.id"
+        assert "B-1/" in cfg_chk["settings"]["next_nomor_surat_preview"]
 
         # Bootstrap combined endpoint check
         _, boot = cli.request("GET", "/api/bootstrap", expect_status=200)
@@ -458,6 +496,7 @@ def run_all_tests() -> dict:
         db_init.DRIVE_ROOT = orig_drive
         server.DB_PATH = orig_db
         server.DRIVE_ROOT = orig_drive
+        server.PUBLIC_IMG_DIR = orig_pub_img
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
 

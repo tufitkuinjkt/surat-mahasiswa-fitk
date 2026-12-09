@@ -1,11 +1,21 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { AlertCircle, CheckCircle2, FileUp, Plus, Trash2 } from "lucide-react";
+import { AlertCircle, CheckCircle2, FileUp, Loader2, Plus, Trash2 } from "lucide-react";
 import { useApp } from "../../context/AppContext";
-import { apiRequest, applyTextCase } from "../../lib/api";
+import { apiRequest, applyTextCase, toIsoDateInput } from "../../lib/api";
 import Modal from "../ui/Modal";
 import Button from "../ui/Button";
 import Badge from "../ui/Badge";
 import { FieldLabel, Input, Select, Textarea } from "../ui/Input";
+
+const _WILAYAH_LOCAL_CACHE = {};
+async function fetchWilayahCached(level, params = {}) {
+  const qs = new URLSearchParams({ level, ...params }).toString();
+  if (_WILAYAH_LOCAL_CACHE[qs]) return _WILAYAH_LOCAL_CACHE[qs];
+  const d = await apiRequest(`/api/masters/wilayah?${qs}`, { silent: true });
+  const items = d.items || [];
+  _WILAYAH_LOCAL_CACHE[qs] = items;
+  return items;
+}
 
 function getMasterOptionsList(masters, code, jenjangFilter = null) {
   if (!masters) return [];
@@ -45,6 +55,7 @@ export default function DynamicFormModal({ onSuccess }) {
   const [tableRows, setTableRows] = useState({});
   const [filesB64, setFilesB64] = useState({});
   const [wilayahOpts, setWilayahOpts] = useState({ prov: [], kab: [], kec: [], kel: [] });
+  const [wilayahLoading, setWilayahLoading] = useState({ prov: false, kab: false, kec: false, kel: false });
   const [submitting, setSubmitting] = useState(false);
 
   const fields = useMemo(() => letter?.fields || [], [letter]);
@@ -52,8 +63,12 @@ export default function DynamicFormModal({ onSuccess }) {
   // Initialize form state whenever opened
   useEffect(() => {
     if (!open || !letter) return;
-    const oldPayload = reviseSub ? JSON.parse(reviseSub.payload_json || "{}") : {};
-    const oldTablesRaw = reviseSub ? JSON.parse(reviseSub.table_rows_json || "{}") : {};
+    const oldPayload = reviseSub
+      ? reviseSub.payload || JSON.parse(reviseSub.payload_json || "{}")
+      : {};
+    const oldTablesRaw = reviseSub
+      ? reviseSub.table_rows || JSON.parse(reviseSub.table_rows_json || "{}")
+      : {};
     const initP = {};
     const initOthers = {};
     const initTbl = {};
@@ -62,18 +77,33 @@ export default function DynamicFormModal({ onSuccess }) {
       const k = f.placeholder_key;
       if (f.category === "COLUMN_GROUP") {
         const arr = Array.isArray(oldTablesRaw) ? oldTablesRaw : oldTablesRaw[k] || [];
-        initTbl[k] = arr.length ? arr : [{}];
+        const colsMeta = f.columns || [];
+        const normalizedArr = arr.map((rItem) => {
+          const rowCopy = { ...(rItem || {}) };
+          colsMeta.forEach((cm) => {
+            if (cm.input_format === "DATE" && rowCopy[cm.col_header]) {
+              const iso = toIsoDateInput(rowCopy[cm.col_header]);
+              if (iso) rowCopy[cm.col_header] = iso;
+            }
+          });
+          return rowCopy;
+        });
+        initTbl[k] = normalizedArr.length ? normalizedArr : [{}];
         continue;
       }
       if (f.category === "UPLOAD") continue;
 
       let v = oldPayload[k];
-      if (v === undefined && f.prefill_key && user) {
+      if ((v === undefined || v === "") && f.prefill_key && user) {
         if (f.prefill_key === "email") v = user.email;
         else if (f.prefill_key === "nama_lengkap") v = user.nama_lengkap;
         else if (f.prefill_key === "nim_nip") v = user.nim_nip;
-        else if (f.prefill_key === "jenjang") v = user.prodi_jenjang || "";
+        else if (f.prefill_key === "jenjang") v = user.prodi_jenjang || user.jenjang || "";
         else if (f.prefill_key === "prodi_nama") v = user.prodi_upper || user.nama_prodi || "";
+      }
+      if (f.input_format === "DATE" && v) {
+        const iso = toIsoDateInput(v);
+        if (iso) v = iso;
       }
       if (f.sub_type === "CHECKBOX") {
         initP[k] = Array.isArray(v)
@@ -95,17 +125,50 @@ export default function DynamicFormModal({ onSuccess }) {
       }
     }
 
+    // Ensure Program Studi has matching Jenjang during revision if user's prodi field saved it
+    if (initP["Program Studi"] && !initP["Jenjang"]) {
+      const matchedProdi = (masters.prodi || []).find(
+        (p) =>
+          p.nama_lengkap_upper === initP["Program Studi"] ||
+          p.nama_prodi === initP["Program Studi"]
+      );
+      if (matchedProdi) initP["Jenjang"] = matchedProdi.jenjang;
+    }
+
     setPayload(initP);
     setOtherInputs(initOthers);
     setTableRows(initTbl);
     setFilesB64({});
     setSubmitting(false);
 
-    // Load Wilayah provinces if any field uses MASTER_WILAYAH
+    // Load Wilayah provinces & hydrate dependent Kab/Kec/Kel when revising
     if ((letter.fields || []).some((f) => f.master_code === "MASTER_WILAYAH")) {
-      apiRequest("/api/masters/wilayah?level=prov")
-        .then((d) => setWilayahOpts((w) => ({ ...w, prov: d.items || [] })))
-        .catch(() => {});
+      const savedProv = initP["Provinsi"] || "";
+      const savedKab = initP["Kabupaten/Kota"] || "";
+      const savedKec = initP["Kecamatan"] || "";
+      setWilayahLoading({
+        prov: true,
+        kab: Boolean(savedProv),
+        kec: Boolean(savedProv && savedKab),
+        kel: Boolean(savedProv && savedKab && savedKec),
+      });
+      Promise.all([
+        fetchWilayahCached("prov"),
+        savedProv && savedProv !== "__OTHER__" ? fetchWilayahCached("kab", { prov: savedProv }) : Promise.resolve([]),
+        savedProv && savedKab && savedKab !== "__OTHER__"
+          ? fetchWilayahCached("kec", { prov: savedProv, kab: savedKab })
+          : Promise.resolve([]),
+        savedProv && savedKab && savedKec && savedKec !== "__OTHER__"
+          ? fetchWilayahCached("kel", { prov: savedProv, kab: savedKab, kec: savedKec })
+          : Promise.resolve([]),
+      ])
+        .then(([prov, kab, kec, kel]) => {
+          setWilayahOpts({ prov, kab, kec, kel });
+        })
+        .catch(() => {})
+        .finally(() => {
+          setWilayahLoading({ prov: false, kab: false, kec: false, kel: false });
+        });
     }
   }, [open, letter, reviseSub, user, masters]);
 
@@ -121,31 +184,43 @@ export default function DynamicFormModal({ onSuccess }) {
       updateField("Kabupaten/Kota", "");
       updateField("Kecamatan", "");
       updateField("Desa/Kelurahan", "");
+      setWilayahOpts((w) => ({ ...w, kab: [], kec: [], kel: [] }));
       if (val && val !== "__OTHER__") {
-        const d = await apiRequest(`/api/masters/wilayah?level=kab&prov=${encodeURIComponent(val)}`);
-        setWilayahOpts((w) => ({ ...w, kab: d.items || [], kec: [], kel: [] }));
+        setWilayahLoading((l) => ({ ...l, kab: true }));
+        try {
+          const kabList = await fetchWilayahCached("kab", { prov: val });
+          setWilayahOpts((w) => ({ ...w, kab: kabList, kec: [], kel: [] }));
+        } finally {
+          setWilayahLoading((l) => ({ ...l, kab: false }));
+        }
       }
     } else if (key === "Kabupaten/Kota") {
       updateField("Kecamatan", "");
       updateField("Desa/Kelurahan", "");
+      setWilayahOpts((w) => ({ ...w, kec: [], kel: [] }));
       const prov = payload["Provinsi"] || "";
       if (val && val !== "__OTHER__") {
-        const d = await apiRequest(
-          `/api/masters/wilayah?level=kec&prov=${encodeURIComponent(prov)}&kab=${encodeURIComponent(val)}`
-        );
-        setWilayahOpts((w) => ({ ...w, kec: d.items || [], kel: [] }));
+        setWilayahLoading((l) => ({ ...l, kec: true }));
+        try {
+          const kecList = await fetchWilayahCached("kec", { prov, kab: val });
+          setWilayahOpts((w) => ({ ...w, kec: kecList, kel: [] }));
+        } finally {
+          setWilayahLoading((l) => ({ ...l, kec: false }));
+        }
       }
     } else if (key === "Kecamatan") {
       updateField("Desa/Kelurahan", "");
+      setWilayahOpts((w) => ({ ...w, kel: [] }));
       const prov = payload["Provinsi"] || "";
       const kab = payload["Kabupaten/Kota"] || "";
       if (val && val !== "__OTHER__") {
-        const d = await apiRequest(
-          `/api/masters/wilayah?level=kel&prov=${encodeURIComponent(prov)}&kab=${encodeURIComponent(
-            kab
-          )}&kec=${encodeURIComponent(val)}`
-        );
-        setWilayahOpts((w) => ({ ...w, kel: d.items || [] }));
+        setWilayahLoading((l) => ({ ...l, kel: true }));
+        try {
+          const kelList = await fetchWilayahCached("kel", { prov, kab, kec: val });
+          setWilayahOpts((w) => ({ ...w, kel: kelList }));
+        } finally {
+          setWilayahLoading((l) => ({ ...l, kel: false }));
+        }
       }
     }
   };
@@ -198,8 +273,8 @@ export default function DynamicFormModal({ onSuccess }) {
     }));
   };
 
-  const updateGroupCell = (key, rIdx, colHeader, val, textCase = "NONE") => {
-    const cleanVal = applyTextCase(val, textCase);
+  const updateGroupCell = (key, rIdx, colHeader, val, textCase = "NONE", preserveSpace = false) => {
+    const cleanVal = applyTextCase(val, textCase, preserveSpace);
     setTableRows((prev) => {
       const copy = [...(prev[key] || [])];
       copy[rIdx] = { ...copy[rIdx], [colHeader]: cleanVal };
@@ -515,25 +590,38 @@ export default function DynamicFormModal({ onSuccess }) {
                             const cit =
                               c.input_format === "DATE"
                                 ? "date"
+                                : c.input_format === "TIME"
+                                ? "time"
                                 : c.input_format === "EMAIL"
                                 ? "email"
                                 : "text";
+                            const isDecCol = c.input_format === "DECIMAL";
                             return (
                               <td key={ch} className="px-2 py-1.5 min-w-[130px]">
                                 <input
                                   type={cit}
+                                  inputMode={isDecCol ? "decimal" : c.is_number_only ? "numeric" : undefined}
                                   value={cellVal}
+                                  placeholder={isDecCol ? "mis. 3,85" : undefined}
                                   minLength={c.min_digit || undefined}
-                                  maxLength={c.max_digit || undefined}
+                                  maxLength={isDecCol ? undefined : c.max_digit || undefined}
                                   onChange={(e) => {
-                                    const raw = c.is_number_only
-                                      ? e.target.value.replace(/[^0-9]/g, "")
-                                      : e.target.value;
-                                    updateGroupCell(k, rIdx, ch, raw);
+                                    let raw = e.target.value;
+                                    if (isDecCol) {
+                                      raw = raw.replace(/[^0-9.,]/g, "");
+                                      updateGroupCell(k, rIdx, ch, raw);
+                                    } else if (c.is_number_only) {
+                                      raw = raw.replace(/[^0-9]/g, "");
+                                      updateGroupCell(k, rIdx, ch, raw);
+                                    } else if (cit === "text") {
+                                      updateGroupCell(k, rIdx, ch, raw, c.text_case, true);
+                                    } else {
+                                      updateGroupCell(k, rIdx, ch, raw);
+                                    }
                                   }}
                                   onBlur={(e) => {
-                                    if (!c.is_number_only && cit === "text") {
-                                      updateGroupCell(k, rIdx, ch, e.target.value, c.text_case);
+                                    if (!c.is_number_only && !isDecCol && cit === "text") {
+                                      updateGroupCell(k, rIdx, ch, e.target.value, c.text_case, false);
                                     }
                                   }}
                                   className="w-full border border-slate-200 rounded-lg px-2 py-1.5 text-xs focus:outline-none focus:border-brand-500"
@@ -569,8 +657,8 @@ export default function DynamicFormModal({ onSuccess }) {
                   value={val}
                   placeholder={f.input_placeholder}
                   required={Boolean(f.is_required)}
-                  onChange={(e) => updateField(k, e.target.value)}
-                  onBlur={(e) => updateField(k, applyTextCase(e.target.value, f.text_case))}
+                  onChange={(e) => updateField(k, applyTextCase(e.target.value, f.text_case, true))}
+                  onBlur={(e) => updateField(k, applyTextCase(e.target.value, f.text_case, false))}
                 />
               </FieldLabel>
             );
@@ -578,6 +666,7 @@ export default function DynamicFormModal({ onSuccess }) {
 
           if (f.sub_type === "DROPDOWN" || f.sub_type === "CASCADE") {
             let opts = [];
+            let isWilLoading = false;
             if (f.options_source === "MASTER") {
               if (f.master_code === "MASTER_PRODI") {
                 opts = getMasterOptionsList(
@@ -586,10 +675,19 @@ export default function DynamicFormModal({ onSuccess }) {
                   k === "Jenjang" ? "__JENJANG__" : payload["Jenjang"] || null
                 );
               } else if (f.master_code === "MASTER_WILAYAH") {
-                if (k === "Provinsi") opts = wilayahOpts.prov;
-                else if (k === "Kabupaten/Kota") opts = wilayahOpts.kab;
-                else if (k === "Kecamatan") opts = wilayahOpts.kec;
-                else opts = wilayahOpts.kel;
+                if (k === "Provinsi") {
+                  opts = wilayahOpts.prov;
+                  isWilLoading = wilayahLoading.prov;
+                } else if (k === "Kabupaten/Kota") {
+                  opts = wilayahOpts.kab;
+                  isWilLoading = wilayahLoading.kab;
+                } else if (k === "Kecamatan") {
+                  opts = wilayahOpts.kec;
+                  isWilLoading = wilayahLoading.kec;
+                } else {
+                  opts = wilayahOpts.kel;
+                  isWilLoading = wilayahLoading.kel;
+                }
               } else {
                 opts = getMasterOptionsList(masters, f.master_code);
               }
@@ -601,39 +699,59 @@ export default function DynamicFormModal({ onSuccess }) {
               }
             }
 
+            const showFallbackSavedOpt =
+              Boolean(val) && val !== "__OTHER__" && !opts.includes(val);
+
             return (
               <FieldLabel key={f.id || k} label={f.label} required={Boolean(f.is_required)} hint={ruleHints}>
-                <Select
-                  value={val}
-                  required={Boolean(f.is_required)}
-                  onChange={(e) => {
-                    const chosen = e.target.value;
-                    if (f.master_code === "MASTER_WILAYAH") {
-                      handleWilayahChange(k, chosen);
-                    } else if (f.master_code === "MASTER_PRODI" && k === "Jenjang") {
-                      updateField("Jenjang", chosen);
-                      updateField("Program Studi", "");
-                    } else {
-                      updateField(k, chosen);
-                    }
-                  }}
-                >
-                  <option value="">-- Pilih {f.label} --</option>
-                  {opts.map((o) => (
-                    <option key={o} value={o}>
-                      {o}
+                <div className="relative">
+                  <Select
+                    value={val}
+                    disabled={isWilLoading}
+                    required={Boolean(f.is_required)}
+                    onChange={(e) => {
+                      const chosen = e.target.value;
+                      if (f.master_code === "MASTER_WILAYAH") {
+                        handleWilayahChange(k, chosen);
+                      } else if (f.master_code === "MASTER_PRODI" && k === "Jenjang") {
+                        updateField("Jenjang", chosen);
+                        updateField("Program Studi", "");
+                      } else {
+                        updateField(k, chosen);
+                      }
+                    }}
+                  >
+                    <option value="">
+                      {isWilLoading ? `Memuat ${f.label}...` : `-- Pilih ${f.label} --`}
                     </option>
-                  ))}
-                  {Boolean(f.allow_other) && (
-                    <option value="__OTHER__">Lainnya (Ketik Sendiri)...</option>
+                    {showFallbackSavedOpt && <option value={val}>{val}</option>}
+                    {opts.map((o) => (
+                      <option key={o} value={o}>
+                        {o}
+                      </option>
+                    ))}
+                    {Boolean(f.allow_other) && (
+                      <option value="__OTHER__">Lainnya (Ketik Sendiri)...</option>
+                    )}
+                  </Select>
+                  {isWilLoading && (
+                    <div className="mt-1.5 inline-flex items-center gap-1.5 text-[11px] font-bold text-brand-700">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-brand-600" />
+                      <span>Mengambil data {f.label}...</span>
+                    </div>
                   )}
-                </Select>
+                </div>
                 {Boolean(f.allow_other) && val === "__OTHER__" && (
                   <Input
                     className="mt-2"
                     placeholder={`Ketik ${f.label} lainnya...`}
                     value={otherInputs[k] || ""}
-                    onChange={(e) => setOtherInputs((prev) => ({ ...prev, [k]: e.target.value }))}
+                    onChange={(e) =>
+                      setOtherInputs((prev) => ({
+                        ...prev,
+                        [k]: applyTextCase(e.target.value, f.text_case, true),
+                      }))
+                    }
                     required={Boolean(f.is_required)}
                   />
                 )}
@@ -751,25 +869,41 @@ export default function DynamicFormModal({ onSuccess }) {
           }
 
           const itype =
-            f.input_format === "DATE" ? "date" : f.input_format === "EMAIL" ? "email" : "text";
+            f.input_format === "DATE"
+              ? "date"
+              : f.input_format === "TIME"
+              ? "time"
+              : f.input_format === "EMAIL"
+              ? "email"
+              : "text";
+          const isDecimal = f.input_format === "DECIMAL";
           return (
             <FieldLabel key={f.id || k} label={f.label} required={Boolean(f.is_required)} hint={ruleHints}>
               <Input
                 type={itype}
+                inputMode={isDecimal ? "decimal" : f.is_number_only ? "numeric" : undefined}
                 value={val}
-                placeholder={f.input_placeholder}
+                placeholder={f.input_placeholder || (isDecimal ? "Contoh: 3,85 atau 3.85" : undefined)}
                 required={Boolean(f.is_required)}
                 minLength={f.min_digit || undefined}
-                maxLength={f.max_digit || undefined}
+                maxLength={isDecimal ? undefined : f.max_digit || undefined}
                 onChange={(e) => {
-                  const next = f.is_number_only
-                    ? e.target.value.replace(/[^0-9]/g, "")
-                    : e.target.value;
-                  updateField(k, next);
+                  const raw = e.target.value;
+                  if (isDecimal) {
+                    updateField(k, raw.replace(/[^0-9.,]/g, ""));
+                  } else if (f.is_number_only) {
+                    updateField(k, raw.replace(/[^0-9]/g, ""));
+                  } else if (itype === "text") {
+                    updateField(k, applyTextCase(raw, f.text_case, true));
+                  } else if (itype === "email") {
+                    updateField(k, raw.toLowerCase());
+                  } else {
+                    updateField(k, raw);
+                  }
                 }}
                 onBlur={(e) => {
-                  if (!f.is_number_only && itype === "text") {
-                    updateField(k, applyTextCase(e.target.value, f.text_case));
+                  if (!f.is_number_only && !isDecimal && itype === "text") {
+                    updateField(k, applyTextCase(e.target.value, f.text_case, false));
                   }
                 }}
               />

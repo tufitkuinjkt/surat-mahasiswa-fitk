@@ -174,6 +174,13 @@ def send_local_email(conn: sqlite3.Connection, recipient: str, subject: str, bod
     )
 
 
+def format_date_field_indo(val_str: str) -> str:
+    s = str(val_str or "").strip()
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", s):
+        return format_indo_date(s)[0]
+    return s
+
+
 def render_email_vars(template: str, vars_map: Dict[str, str]) -> str:
     res = str(template or "")
     for k, v in vars_map.items():
@@ -284,21 +291,28 @@ def validate_and_normalize_submission(
                     if col["is_required"] and not v:
                         return f"Baris {r_idx} pada '{label}': kolom '{ch}' wajib diisi.", {}, {}, []
                     if v:
-                        if col["is_number_only"] and not re.fullmatch(r"\d+", v):
-                            return f"Baris {r_idx} pada '{label}': '{ch}' hanya boleh berisi angka.", {}, {}, []
-                        if col["min_digit"] and len(v) < int(col["min_digit"]):
-                            return f"Baris {r_idx} pada '{label}': '{ch}' minimal {col['min_digit']} karakter/digit.", {}, {}, []
-                        if col["max_digit"] and len(v) > int(col["max_digit"]):
-                            return f"Baris {r_idx} pada '{label}': '{ch}' maksimal {col['max_digit']} karakter/digit.", {}, {}, []
                         cfmt = (col["input_format"] if "input_format" in col.keys() else None) or "PLAIN"
+                        if col["is_number_only"] and cfmt != "DECIMAL" and not re.fullmatch(r"\d+", v):
+                            return f"Baris {r_idx} pada '{label}': '{ch}' hanya boleh berisi angka.", {}, {}, []
+                        if cfmt == "DECIMAL":
+                            if not re.fullmatch(r"\d+([.,]\d+)?", v):
+                                return f"Baris {r_idx} pada '{label}': '{ch}' harus berupa angka/desimal valid (mis. 3,85 atau 3.85).", {}, {}, []
+                        len_chk = len(v.replace(",", "").replace(".", "")) if cfmt == "DECIMAL" else len(v)
+                        if col["min_digit"] and len_chk < int(col["min_digit"]):
+                            return f"Baris {r_idx} pada '{label}': '{ch}' minimal {col['min_digit']} karakter/digit.", {}, {}, []
+                        if col["max_digit"] and len_chk > int(col["max_digit"]):
+                            return f"Baris {r_idx} pada '{label}': '{ch}' maksimal {col['max_digit']} karakter/digit.", {}, {}, []
                         if cfmt == "EMAIL" and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", v):
                             return f"Baris {r_idx} pada '{label}': format email pada '{ch}' tidak valid.", {}, {}, []
-                        if cfmt == "DECIMAL":
-                            try:
-                                float(v.replace(",", "."))
-                            except Exception:
-                                return f"Baris {r_idx} pada '{label}': '{ch}' harus berupa angka desimal valid.", {}, {}, []
-                        v = apply_text_case(v, col["text_case"])
+                        if cfmt == "TIME":
+                            m_t = re.fullmatch(r"([01]?\d|2[0-3]):([0-5]\d)", v)
+                            if not m_t:
+                                return f"Baris {r_idx} pada '{label}': '{ch}' harus format waktu HH:MM.", {}, {}, []
+                            v = f"{int(m_t.group(1)):02d}:{m_t.group(2)}"
+                        if cfmt == "DATE" or re.fullmatch(r"\d{4}-\d{2}-\d{2}", v):
+                            v = format_date_field_indo(v)
+                        elif cfmt not in ("DECIMAL", "TIME"):
+                            v = apply_text_case(v, col["text_case"])
                     c_row[ch] = v
                 cleaned_rows.append(c_row)
             clean_tables[key] = cleaned_rows
@@ -325,22 +339,28 @@ def validate_and_normalize_submission(
             return f"Field '{label}' wajib diisi.", {}, {}, []
 
         if val_str:
-            if f["is_number_only"] and not re.fullmatch(r"\d+", val_str):
-                return f"Field '{label}' hanya boleh berisi angka.", {}, {}, []
-            if f["min_digit"] and len(val_str) < int(f["min_digit"]):
-                return f"Field '{label}' minimal {f['min_digit']} karakter/digit.", {}, {}, []
-            if f["max_digit"] and len(val_str) > int(f["max_digit"]):
-                return f"Field '{label}' maksimal {f['max_digit']} karakter/digit.", {}, {}, []
             fmt = f["input_format"] or "PLAIN"
+            if f["is_number_only"] and fmt != "DECIMAL" and not re.fullmatch(r"\d+", val_str):
+                return f"Field '{label}' hanya boleh berisi angka.", {}, {}, []
+            if fmt == "DECIMAL":
+                if not re.fullmatch(r"\d+([.,]\d+)?", val_str):
+                    return f"Field '{label}' harus berupa angka desimal valid (mis. 3,85 atau 3.85).", {}, {}, []
+            len_chk = len(val_str.replace(",", "").replace(".", "")) if fmt == "DECIMAL" else len(val_str)
+            if f["min_digit"] and len_chk < int(f["min_digit"]):
+                return f"Field '{label}' minimal {f['min_digit']} karakter/digit.", {}, {}, []
+            if f["max_digit"] and len_chk > int(f["max_digit"]):
+                return f"Field '{label}' maksimal {f['max_digit']} karakter/digit.", {}, {}, []
             if fmt == "EMAIL" and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", val_str):
                 return f"Format email pada '{label}' tidak valid.", {}, {}, []
-            if fmt == "DECIMAL":
-                norm_num = val_str.replace(",", ".")
-                try:
-                    float(norm_num)
-                except Exception:
-                    return f"Field '{label}' harus berupa angka desimal valid (mis. 3.85).", {}, {}, []
-            val_str = apply_text_case(val_str, f["text_case"])
+            if fmt == "TIME":
+                m_t = re.fullmatch(r"([01]?\d|2[0-3]):([0-5]\d)", val_str)
+                if not m_t:
+                    return f"Field '{label}' harus format waktu HH:MM.", {}, {}, []
+                val_str = f"{int(m_t.group(1)):02d}:{m_t.group(2)}"
+            if fmt == "DATE" or re.fullmatch(r"\d{4}-\d{2}-\d{2}", val_str):
+                val_str = format_date_field_indo(val_str)
+            elif fmt not in ("DECIMAL", "TIME"):
+                val_str = apply_text_case(val_str, f["text_case"])
 
         clean_payload[key] = val_str
 
@@ -475,10 +495,14 @@ def finalize_and_publish_letter(
 
         # Render Template Content
         tpl_cfg = json.loads(letter["template_body_json"] or "{}")
-        view_url = f"{base_url}/?page=surat&no={urllib.parse.quote(sub['nomor_ajuan'])}&sig={sub['qr_sig']}"
+        portal_url = get_portal_base_url(conn, base_url)
+        view_url = f"{portal_url}/?page=surat&no={urllib.parse.quote(sub['nomor_ajuan'])}&sig={sub['qr_sig']}"
 
-        # Helper to format dates in Indonesian inside text
+        # Helper to format dates in Indonesian inside text (DD MMMM YYYY for all YYYY-MM-DD values)
         enriched = dict(payload)
+        for ek, ev in list(enriched.items()):
+            if isinstance(ev, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", ev.strip()):
+                enriched[ek] = format_date_field_indo(ev.strip())
         enriched["Nomor Surat"] = nomor_surat_resmi
         enriched["Nomor Ajuan"] = sub["nomor_ajuan"]
         enriched["Tanggal Surat"] = tgl_surat
@@ -486,9 +510,7 @@ def finalize_and_publish_letter(
         enriched["Tahun"] = tahun
         enriched["Nama Kaprodi"] = kap_info["nama_kaprodi"]
         enriched["NIP Kaprodi"] = kap_info["nip_kaprodi"]
-        for d_key in ("Tanggal Lahir", "Tanggal Lulus", "Tanggal Persetujuan"):
-            if enriched.get(d_key):
-                enriched[d_key] = format_indo_date(str(enriched[d_key]))[0]
+        enriched["Link View Surat"] = view_url
         enriched["TTL"] = f"{enriched.get('Tempat Lahir', '-')}, {enriched.get('Tanggal Lahir', '-')}"
         enriched["JENJANG_PRODI"] = f"{enriched.get('Jenjang', '')} - {enriched.get('Program Studi', '')}".strip(" -")
         enriched["ALAMAT_LENGKAP"] = ", ".join(
@@ -603,7 +625,7 @@ def finalize_and_publish_letter(
             ),
         )
 
-    # Send Approval Email into local Outbox
+    # Send Approval Email into local Outbox (always ensure View Surat & PDF links are included)
     pdf_full_url = f"{base_url}/drive/{urllib.parse.quote(pdf_rel)}"
     email_vars = {
         "Nama Lengkap": sub["nama_pemohon"],
@@ -615,7 +637,15 @@ def finalize_and_publish_letter(
         "Catatan": sub["catatan"] or "-",
     }
     subj = render_email_vars(letter["email_subject_approved"] or f"[Terbit] {letter['nama_surat']} - {{{{Nomor Ajuan}}}}", email_vars)
-    body = render_email_vars(letter["email_body_approved"] or "Surat Anda telah terbit: {{Link PDF}}", email_vars)
+    body = render_email_vars(
+        letter["email_body_approved"]
+        or f"Yth. {sub['nama_pemohon']},\n\nSurat Anda telah terbit.\nNomor Surat: {nomor_surat_resmi}\nLink PDF: {pdf_full_url}\nView Surat (Verifikasi): {view_url}",
+        email_vars,
+    )
+    if view_url not in body:
+        body += f"\n\nLink View Surat (Verifikasi): {view_url}"
+    if pdf_full_url not in body:
+        body += f"\nLink Unduh PDF Resmi: {pdf_full_url}"
     send_local_email(conn, sub["email_pemohon"], subj, body, "Diterima", sub["nomor_ajuan"])
 
     return {
@@ -674,7 +704,8 @@ def build_view_surat_data(conn: sqlite3.Connection, nomor_ajuan: str, sig: str, 
         except Exception:
             pass
 
-    view_url = f"{base_url}/?page=surat&no={urllib.parse.quote(sub['nomor_ajuan'])}&sig={sub['qr_sig']}"
+    portal_url = get_portal_base_url(conn, base_url)
+    view_url = f"{portal_url}/?page=surat&no={urllib.parse.quote(sub['nomor_ajuan'])}&sig={sub['qr_sig']}"
     return {
         "nomor_ajuan": sub["nomor_ajuan"],
         "nomor_surat_resmi": sub["nomor_surat_resmi"],
@@ -1024,6 +1055,22 @@ class PersuratanHandler(BaseHTTPRequestHandler):
                     by_status = [dict(r) for r in conn.execute("SELECT status_surat, COUNT(*) AS cnt FROM submissions GROUP BY status_surat")]
                     by_letter = [dict(r) for r in conn.execute("SELECT letter_code, COUNT(*) AS cnt FROM submissions GROUP BY letter_code")]
                     induk_rows = [dict(r) for r in conn.execute("SELECT * FROM nomor_induk_surat ORDER BY id DESC, nomor_urut DESC LIMIT 30")]
+                    for ir in induk_rows:
+                        ir["pdf_url"] = (
+                            ir["pdf_rel_path"]
+                            if str(ir.get("pdf_rel_path") or "").startswith("http")
+                            else (f"/drive/{urllib.parse.quote(ir['pdf_rel_path'])}" if ir.get("pdf_rel_path") else "")
+                        )
+                    last_row = conn.execute("SELECT nomor_surat_resmi FROM nomor_induk_surat ORDER BY id DESC LIMIT 1").fetchone()
+                    last_resmi = last_row["nomor_surat_resmi"] if last_row else f"B-{last_induk}/F1/KM.01.3/IX/2026"
+                    _, bul_r, bul_2, thn = format_indo_date()
+                    fmt_def = get_setting(conn, "nomor_surat_pattern_default", "B-{{NOMOR}}/F1/KM.01.3/{{BULAN_ROMAWI}}/{{TAHUN}}")
+                    next_preview = (
+                        fmt_def.replace("{{NOMOR}}", str(last_induk + 1))
+                        .replace("{{BULAN_ROMAWI}}", bul_r)
+                        .replace("{{BULAN_ANGKA}}", bul_2)
+                        .replace("{{TAHUN}}", thn)
+                    )
                     pending_users_cnt = conn.execute("SELECT COUNT(*) FROM users WHERE status='PENDING'").fetchone()[0]
                     self._send_json(200, {
                         "total_letters": conn.execute("SELECT COUNT(*) FROM letter_types").fetchone()[0],
@@ -1032,6 +1079,8 @@ class PersuratanHandler(BaseHTTPRequestHandler):
                         "total_submissions": conn.execute("SELECT COUNT(*) FROM submissions").fetchone()[0],
                         "pending_count": conn.execute("SELECT COUNT(*) FROM submissions WHERE status_surat='Menunggu Verifikasi'").fetchone()[0],
                         "last_nomor_induk": last_induk,
+                        "last_nomor_surat_resmi": last_resmi,
+                        "next_nomor_surat_preview": next_preview,
                         "portal_base_url": get_portal_base_url(conn),
                         "by_status": by_status,
                         "by_letter": by_letter,
@@ -1042,10 +1091,23 @@ class PersuratanHandler(BaseHTTPRequestHandler):
                 if path == "/api/admin/settings":
                     raw_last = get_setting(conn, "nomor_induk_last", "")
                     last_induk = int(raw_last) if raw_last != "" else conn.execute("SELECT COALESCE(MAX(nomor_urut), 227) FROM nomor_induk_surat").fetchone()[0]
+                    last_row = conn.execute("SELECT nomor_surat_resmi FROM nomor_induk_surat ORDER BY id DESC LIMIT 1").fetchone()
+                    last_resmi = last_row["nomor_surat_resmi"] if last_row else f"B-{last_induk}/F1/KM.01.3/IX/2026"
+                    _, bul_r, bul_2, thn = format_indo_date()
+                    fmt_def = get_setting(conn, "nomor_surat_pattern_default", "B-{{NOMOR}}/F1/KM.01.3/{{BULAN_ROMAWI}}/{{TAHUN}}")
+                    next_preview = (
+                        fmt_def.replace("{{NOMOR}}", str(last_induk + 1))
+                        .replace("{{BULAN_ROMAWI}}", bul_r)
+                        .replace("{{BULAN_ANGKA}}", bul_2)
+                        .replace("{{TAHUN}}", thn)
+                    )
                     self._send_json(200, {
                         "settings": {
                             "portal_base_url": get_portal_base_url(conn),
                             "nomor_induk_last": last_induk,
+                            "last_nomor_surat_resmi": last_resmi,
+                            "nomor_surat_pattern_default": fmt_def,
+                            "next_nomor_surat_preview": next_preview,
                         }
                     })
                     return
@@ -1283,6 +1345,9 @@ class PersuratanHandler(BaseHTTPRequestHandler):
 
             # --- USER SUBMISSION ---
             if path == "/api/submissions" and method == "POST":
+                if u["role_code"] in ("SUPERADMIN", "DOSEN"):
+                    self._send_json(403, {"error": "Akun Admin dan Dosen tidak diperkenankan mengisi pengajuan surat."})
+                    return
                 letter_id = body.get("letter_id")
                 letter = conn.execute("SELECT * FROM letter_types WHERE id=? AND status='Aktif'", (letter_id,)).fetchone()
                 if not letter:
@@ -1539,13 +1604,28 @@ class PersuratanHandler(BaseHTTPRequestHandler):
                     if "nomor_induk_last" in body and body["nomor_induk_last"] != "":
                         n_last = max(0, int(body["nomor_induk_last"]))
                         set_setting(conn, "nomor_induk_last", str(n_last))
+                    if "nomor_surat_pattern_default" in body and body["nomor_surat_pattern_default"]:
+                        set_setting(conn, "nomor_surat_pattern_default", str(body["nomor_surat_pattern_default"]).strip())
                     log_audit(conn, u["email"], u["role_code"], "UPDATE_SETTINGS", "app_settings", json.dumps(body))
                     conn.commit()
+                    cur_last = int(get_setting(conn, "nomor_induk_last", "227") or 227)
+                    _, bul_r, bul_2, thn = format_indo_date()
+                    fmt_def = get_setting(conn, "nomor_surat_pattern_default", "B-{{NOMOR}}/F1/KM.01.3/{{BULAN_ROMAWI}}/{{TAHUN}}")
+                    next_preview = (
+                        fmt_def.replace("{{NOMOR}}", str(cur_last + 1))
+                        .replace("{{BULAN_ROMAWI}}", bul_r)
+                        .replace("{{BULAN_ANGKA}}", bul_2)
+                        .replace("{{TAHUN}}", thn)
+                    )
+                    last_row = conn.execute("SELECT nomor_surat_resmi FROM nomor_induk_surat ORDER BY id DESC LIMIT 1").fetchone()
                     self._send_json(200, {
                         "message": "Pengaturan sistem berhasil disimpan.",
                         "settings": {
                             "portal_base_url": get_portal_base_url(conn),
-                            "nomor_induk_last": int(get_setting(conn, "nomor_induk_last", "227") or 227),
+                            "nomor_induk_last": cur_last,
+                            "last_nomor_surat_resmi": last_row["nomor_surat_resmi"] if last_row else f"B-{cur_last}/F1/KM.01.3/IX/2026",
+                            "nomor_surat_pattern_default": fmt_def,
+                            "next_nomor_surat_preview": next_preview,
                         },
                     })
                     return
@@ -1816,6 +1896,67 @@ class PersuratanHandler(BaseHTTPRequestHandler):
                     self._send_json(201, {"message": "Dosen ditambahkan."})
                     return
 
+                if path == "/api/admin/master/pejabat" and method == "POST":
+                    kode_p = str(body.get("kode", "")).strip().upper().replace(" ", "_")
+                    if not kode_p or not body.get("nama_pejabat"):
+                        self._send_json(400, {"error": "Kode dan Nama Pejabat wajib diisi."})
+                        return
+                    ttd_val = str(body.get("ttd_asset") or "").strip()
+                    if body.get("ttd_base64"):
+                        b64_part = str(body["ttd_base64"]).split(",")[-1]
+                        img_name = f"ttd_{safe_fs_name(kode_p, 20).lower()}.png"
+                        os.makedirs(PUBLIC_IMG_DIR, exist_ok=True)
+                        raw_img = base64.b64decode(b64_part)
+                        with open(win_safe_path(os.path.join(PUBLIC_IMG_DIR, img_name)), "wb") as imgf:
+                            imgf.write(raw_img)
+                        dist_img = os.path.join(DIST_DIR, "images")
+                        if os.path.isdir(dist_img):
+                            with open(win_safe_path(os.path.join(dist_img, img_name)), "wb") as imgf2:
+                                imgf2.write(raw_img)
+                        ttd_val = img_name
+                    conn.execute(
+                        "INSERT INTO master_pejabat (kode, a_n, jabatan, nama_pejabat, nip, pangkat_gol, ttd_asset) VALUES (?,?,?,?,?,?,?)",
+                        (kode_p, body.get("a_n", "a.n. Dekan"), body.get("jabatan", ""), body.get("nama_pejabat"), body.get("nip", "-"), body.get("pangkat_gol", ""), ttd_val),
+                    )
+                    conn.commit()
+                    self._send_json(201, {"message": "Pejabat penandatangan ditambahkan."})
+                    return
+
+                m_pej = re.fullmatch(r"/api/admin/master/pejabat/(\d+)", path)
+                if m_pej and method == "PUT":
+                    pid = int(m_pej.group(1))
+                    cur_p = conn.execute("SELECT * FROM master_pejabat WHERE id=?", (pid,)).fetchone()
+                    if not cur_p:
+                        self._send_json(404, {"error": "Pejabat tidak ditemukan."})
+                        return
+                    ttd_val = str(body.get("ttd_asset", cur_p["ttd_asset"]) or "").strip()
+                    kode_p = str(body.get("kode", cur_p["kode"])).strip().upper().replace(" ", "_")
+                    if body.get("ttd_base64"):
+                        b64_part = str(body["ttd_base64"]).split(",")[-1]
+                        img_name = f"ttd_{safe_fs_name(kode_p, 20).lower()}.png"
+                        os.makedirs(PUBLIC_IMG_DIR, exist_ok=True)
+                        raw_img = base64.b64decode(b64_part)
+                        with open(win_safe_path(os.path.join(PUBLIC_IMG_DIR, img_name)), "wb") as imgf:
+                            imgf.write(raw_img)
+                        dist_img = os.path.join(DIST_DIR, "images")
+                        if os.path.isdir(dist_img):
+                            with open(win_safe_path(os.path.join(dist_img, img_name)), "wb") as imgf2:
+                                imgf2.write(raw_img)
+                        ttd_val = img_name
+                    conn.execute(
+                        "UPDATE master_pejabat SET kode=?, a_n=?, jabatan=?, nama_pejabat=?, nip=?, pangkat_gol=?, ttd_asset=? WHERE id=?",
+                        (kode_p, body.get("a_n", cur_p["a_n"]), body.get("jabatan", cur_p["jabatan"]), body.get("nama_pejabat", cur_p["nama_pejabat"]), body.get("nip", cur_p["nip"]), body.get("pangkat_gol", cur_p["pangkat_gol"]), ttd_val, pid),
+                    )
+                    conn.commit()
+                    self._send_json(200, {"message": "Data pejabat diperbarui."})
+                    return
+
+                if m_pej and method == "DELETE":
+                    conn.execute("DELETE FROM master_pejabat WHERE id=?", (int(m_pej.group(1)),))
+                    conn.commit()
+                    self._send_json(200, {"message": "Data pejabat dihapus."})
+                    return
+
                 # 3. Template DOCX inspector
                 if path == "/api/admin/parse-docx" and method == "POST":
                     b64 = str(body.get("base64", "")).split(",")[-1]
@@ -1931,6 +2072,16 @@ class PersuratanHandler(BaseHTTPRequestHandler):
                     log_audit(conn, u["email"], u["role_code"], "UPDATE_LETTER_TYPE", str(lid), body.get("nama_surat", ""))
                     conn.commit()
                     self._send_json(200, {"message": "Konfigurasi surat & form berhasil disimpan!"})
+                    return
+
+                if m_lid and method == "DELETE":
+                    lid = int(m_lid.group(1))
+                    conn.execute("DELETE FROM form_table_columns WHERE letter_id=?", (lid,))
+                    conn.execute("DELETE FROM form_fields WHERE letter_id=?", (lid,))
+                    conn.execute("DELETE FROM letter_types WHERE id=?", (lid,))
+                    log_audit(conn, u["email"], u["role_code"], "DELETE_LETTER_TYPE", str(lid), "Deleted")
+                    conn.commit()
+                    self._send_json(200, {"message": "Format surat berhasil dihapus."})
                     return
 
             self._send_json(404, {"error": f"Endpoint {method} {path} tidak ditemukan."})

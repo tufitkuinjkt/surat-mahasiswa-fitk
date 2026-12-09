@@ -59,6 +59,8 @@ export default function HomePage() {
     });
   }, [letters, catFilter, search]);
 
+  const isRestrictedRole = Boolean(user && ["SUPERADMIN", "DOSEN"].includes(user.role_code));
+
   return (
     <div className="space-y-12 pb-8">
       {/* 1. Hero Banner (Mirrors clean cyan-white Gyanastra layout) */}
@@ -85,12 +87,14 @@ export default function HomePage() {
               </p>
 
               <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 pt-1">
-                <a href="#katalog-surat">
-                  <Button size="md">
-                    <span>Ajukan Surat</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </Button>
-                </a>
+                {!isRestrictedRole && (
+                  <a href="#katalog-surat">
+                    <Button size="md">
+                      <span>Ajukan Surat</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </Button>
+                  </a>
+                )}
                 <Button variant="outline" size="md" onClick={() => navigate("tracking")}>
                   <FileSearch className="w-4 h-4 text-brand-600" />
                   <span>Lacak Surat</span>
@@ -222,7 +226,9 @@ export default function HomePage() {
             {filteredLetters.map((lt, idx) => {
               const tile = ICON_TILES[idx % ICON_TILES.length];
               const Icon = tile.icon;
-              return (
+              const isRestrictedRole = Boolean(user && ["SUPERADMIN", "DOSEN"].includes(user.role_code));
+
+  return (
                 <StaggerItem key={lt.id}>
                   <Card
                     hoverable

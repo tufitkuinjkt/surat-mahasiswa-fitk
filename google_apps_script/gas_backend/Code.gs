@@ -85,10 +85,22 @@ let _WILAYAH_TREE_MEM = null;
 function getWilayahTree_() {
   if (_WILAYAH_TREE_MEM) return _WILAYAH_TREE_MEM;
   try {
+    const props = PropertiesService.getScriptProperties();
+    const cachedFileId = props.getProperty("FITK_WILAYAH_FILE_ID");
+    if (cachedFileId) {
+      try {
+        _WILAYAH_TREE_MEM = JSON.parse(DriveApp.getFileById(cachedFileId).getBlob().getDataAsString("UTF-8"));
+        return _WILAYAH_TREE_MEM;
+      } catch (_) {}
+    }
     const { system } = getDriveFolders_();
     const files = system.getFilesByName("wilayah_tree_seed.json");
     if (files.hasNext()) {
-      _WILAYAH_TREE_MEM = JSON.parse(files.next().getBlob().getDataAsString("UTF-8"));
+      const f = files.next();
+      try {
+        props.setProperty("FITK_WILAYAH_FILE_ID", f.getId());
+      } catch (_) {}
+      _WILAYAH_TREE_MEM = JSON.parse(f.getBlob().getDataAsString("UTF-8"));
       return _WILAYAH_TREE_MEM;
     }
   } catch (_) {}
@@ -218,7 +230,7 @@ function buildMastersPublicGas_() {
     custom_masters: customMasters,
     registered_users_count: regUsersCount,
   };
-  cachePutJson_("fitk_masters_pub_v1", res, 120);
+  cachePutJson_("fitk_masters_pub_v1", res, 600);
   return res;
 }
 
@@ -226,7 +238,7 @@ function getActiveLettersCachedGas_() {
   const cached = cacheGetJson_("fitk_letters_pub_v1");
   if (cached) return cached;
   const letters = hydrateLetters_(true);
-  cachePutJson_("fitk_letters_pub_v1", letters, 120);
+  cachePutJson_("fitk_letters_pub_v1", letters, 600);
   return letters;
 }
 
@@ -339,16 +351,20 @@ function handleApiRequest_(method, path, query, body, token) {
   }
 
   if (path === "/api/masters/wilayah" && method === "GET") {
-    const tree = getWilayahTree_();
     const lvl = String(query.level || "prov").toLowerCase();
     const prov = query.prov || "";
     const kab = query.kab || "";
     const kec = query.kec || "";
+    const wKey = `wil_${sha256Hex_(`${lvl}|${prov}|${kab}|${kec}`).slice(0, 24)}`;
+    const cachedW = cacheGetJson_(wKey);
+    if (cachedW) return { status: 200, data: { items: cachedW } };
+    const tree = getWilayahTree_();
     let items = [];
     if (lvl === "prov") items = Object.keys(tree).sort();
     else if (lvl === "kab" && tree[prov]) items = Object.keys(tree[prov]).sort();
     else if (lvl === "kec" && tree[prov] && tree[prov][kab]) items = Object.keys(tree[prov][kab]).sort();
     else if (tree[prov] && tree[prov][kab] && tree[prov][kab][kec]) items = tree[prov][kab][kec].slice().sort();
+    cachePutJson_(wKey, items, 21600);
     return { status: 200, data: { items } };
   }
 
@@ -440,7 +456,7 @@ function handleApiRequest_(method, path, query, body, token) {
     const isValid = sub.status_surat === "Surat Terbit";
     const sigOk = !sig || sig === sub.qr_sig;
     const validityStatus = isValid && sigOk ? "VALID" : !sigOk ? "INVALID_SIGNATURE" : "NOT_ISSUED";
-    const viewUrl = `${baseUrl}/?page=surat&no=${encodeURIComponent(sub.nomor_ajuan)}&sig=${sub.qr_sig}`;
+    const viewUrl = `${portalUrl}/?page=surat&no=${encodeURIComponent(sub.nomor_ajuan)}&sig=${sub.qr_sig}`;
     return {
       status: 200,
       data: {
@@ -505,6 +521,9 @@ function handleApiRequest_(method, path, query, body, token) {
   }
 
   if (path === "/api/submissions" && method === "POST") {
+    if (["SUPERADMIN", "DOSEN"].includes(u.role_code)) {
+      return { status: 403, data: { error: "Akun Admin dan Dosen tidak diperkenankan mengisi pengajuan surat." } };
+    }
     const letter = sheetAll_(SHEETS.LETTER_TYPES).find(
       (l) => Number(l.id) === Number(body.letter_id) && l.status === "Aktif"
     );
@@ -593,7 +612,7 @@ function handleApiRequest_(method, path, query, body, token) {
     logAudit_(u.email, u.role_code, "SUBMIT_LETTER", nomorAjuan, `${letter.kode} (validasi=${reqVal})`);
 
     if (!reqVal) {
-      const pub = finalizeAndPublishLetter_(newSub.id, letter, baseUrl, "SYSTEM_AUTO_APPROVE");
+      const pub = finalizeAndPublishLetter_(newSub.id, letter, portalUrl, "SYSTEM_AUTO_APPROVE");
       return {
         status: 201,
         data: {
@@ -805,7 +824,7 @@ function handleApiRequest_(method, path, query, body, token) {
     const letter = sheetAll_(SHEETS.LETTER_TYPES).find((l) => Number(l.id) === Number(sub.letter_id));
     if (decision === "Diterima") {
       sheetUpdateBy_(SHEETS.SUBMISSIONS, "id", sub.id, { catatan });
-      const res = finalizeAndPublishLetter_(sub.id, letter, baseUrl, u.email);
+      const res = finalizeAndPublishLetter_(sub.id, letter, portalUrl, u.email);
       logAudit_(u.email, u.role_code, "VERIFY_APPROVE", noAj, `Terbit: ${res.nomor_surat_resmi}`);
       return { status: 200, data: { message: `Pengajuan disetujui, surat terbit (${res.nomor_surat_resmi}) & email dikirim!`, ...res } };
     }
@@ -852,6 +871,29 @@ function handleApiRequest_(method, path, query, body, token) {
       const rawLast = getSetting_("nomor_induk_last", "");
       const lastInduk = rawLast !== "" ? Number(rawLast) : indukList.length ? Math.max(...indukList.map((n) => Number(n.nomor_urut || 0))) : 227;
       const subs = sheetAll_(SHEETS.SUBMISSIONS);
+      const subByAjuan = {};
+      subs.forEach((s) => {
+        subByAjuan[s.nomor_ajuan] = s;
+      });
+      const enrichedInduk = indukList.slice(0, 30).map((n) => {
+        const sMatch = subByAjuan[n.nomor_ajuan] || {};
+        const pdfDirect =
+          sMatch.pdf_drive_url ||
+          (String(n.pdf_rel_path || "").startsWith("http") ? n.pdf_rel_path : "");
+        return {
+          ...n,
+          pdf_url: pdfDirect,
+          view_url: n.view_url || (sMatch.qr_sig ? `${portalUrl}/?page=surat&no=${encodeURIComponent(n.nomor_ajuan)}&sig=${sMatch.qr_sig}` : ""),
+        };
+      });
+      const lastResmi = indukList.length && indukList[0].nomor_surat_resmi ? indukList[0].nomor_surat_resmi : `B-${lastInduk}/F1/KM.01.3/IX/2026`;
+      const dtNow = formatIndoDate_();
+      const fmtDef = getSetting_("nomor_surat_pattern_default", "B-{{NOMOR}}/F1/KM.01.3/{{BULAN_ROMAWI}}/{{TAHUN}}") || "B-{{NOMOR}}/F1/KM.01.3/{{BULAN_ROMAWI}}/{{TAHUN}}";
+      const nextPreview = fmtDef
+        .split("{{NOMOR}}").join(String(lastInduk + 1))
+        .split("{{BULAN_ROMAWI}}").join(dtNow.bulanRomawi)
+        .split("{{BULAN_ANGKA}}").join(dtNow.bulan2Digit)
+        .split("{{TAHUN}}").join(dtNow.tahun);
       const allUsers = sheetAll_(SHEETS.USERS);
       return {
         status: 200,
@@ -862,22 +904,35 @@ function handleApiRequest_(method, path, query, body, token) {
           total_submissions: subs.length,
           pending_count: subs.filter((s) => s.status_surat === "Menunggu Verifikasi").length,
           last_nomor_induk: lastInduk,
+          last_nomor_surat_resmi: lastResmi,
+          next_nomor_surat_preview: nextPreview,
           portal_base_url: portalUrl,
-          nomor_induk_list: indukList.slice(0, 30),
+          nomor_induk_list: enrichedInduk,
         },
       };
     }
 
     if (path === "/api/admin/settings" && method === "GET") {
-      const indukList = sheetAll_(SHEETS.NOMOR_INDUK_SURAT);
+      const indukList = sheetAll_(SHEETS.NOMOR_INDUK_SURAT).slice().sort((a, b) => Number(b.id) - Number(a.id));
       const rawLast = getSetting_("nomor_induk_last", "");
       const lastInduk = rawLast !== "" ? Number(rawLast) : indukList.length ? Math.max(...indukList.map((n) => Number(n.nomor_urut || 0))) : 227;
+      const lastResmi = indukList.length && indukList[0].nomor_surat_resmi ? indukList[0].nomor_surat_resmi : `B-${lastInduk}/F1/KM.01.3/IX/2026`;
+      const dtNow = formatIndoDate_();
+      const fmtDef = getSetting_("nomor_surat_pattern_default", "B-{{NOMOR}}/F1/KM.01.3/{{BULAN_ROMAWI}}/{{TAHUN}}") || "B-{{NOMOR}}/F1/KM.01.3/{{BULAN_ROMAWI}}/{{TAHUN}}";
+      const nextPreview = fmtDef
+        .split("{{NOMOR}}").join(String(lastInduk + 1))
+        .split("{{BULAN_ROMAWI}}").join(dtNow.bulanRomawi)
+        .split("{{BULAN_ANGKA}}").join(dtNow.bulan2Digit)
+        .split("{{TAHUN}}").join(dtNow.tahun);
       return {
         status: 200,
         data: {
           settings: {
             portal_base_url: portalUrl,
             nomor_induk_last: lastInduk,
+            last_nomor_surat_resmi: lastResmi,
+            nomor_surat_pattern_default: fmtDef,
+            next_nomor_surat_preview: nextPreview,
           },
         },
       };
@@ -892,8 +947,20 @@ function handleApiRequest_(method, path, query, body, token) {
         const nLast = Math.max(0, Number(body.nomor_induk_last || 0));
         setSetting_("nomor_induk_last", String(nLast));
       }
+      if (body.nomor_surat_pattern_default) {
+        setSetting_("nomor_surat_pattern_default", String(body.nomor_surat_pattern_default).trim());
+      }
       logAudit_(u.email, u.role_code, "UPDATE_SETTINGS", "APP_SETTINGS", JSON.stringify(body));
       const newLast = Number(getSetting_("nomor_induk_last", "227") || 227);
+      const indukList = sheetAll_(SHEETS.NOMOR_INDUK_SURAT).slice().sort((a, b) => Number(b.id) - Number(a.id));
+      const lastResmi = indukList.length && indukList[0].nomor_surat_resmi ? indukList[0].nomor_surat_resmi : `B-${newLast}/F1/KM.01.3/IX/2026`;
+      const dtNow = formatIndoDate_();
+      const fmtDef = getSetting_("nomor_surat_pattern_default", "B-{{NOMOR}}/F1/KM.01.3/{{BULAN_ROMAWI}}/{{TAHUN}}") || "B-{{NOMOR}}/F1/KM.01.3/{{BULAN_ROMAWI}}/{{TAHUN}}";
+      const nextPreview = fmtDef
+        .split("{{NOMOR}}").join(String(newLast + 1))
+        .split("{{BULAN_ROMAWI}}").join(dtNow.bulanRomawi)
+        .split("{{BULAN_ANGKA}}").join(dtNow.bulan2Digit)
+        .split("{{TAHUN}}").join(dtNow.tahun);
       return {
         status: 200,
         data: {
@@ -901,6 +968,9 @@ function handleApiRequest_(method, path, query, body, token) {
           settings: {
             portal_base_url: getPortalBaseUrl_(),
             nomor_induk_last: newLast,
+            last_nomor_surat_resmi: lastResmi,
+            nomor_surat_pattern_default: fmtDef,
+            next_nomor_surat_preview: nextPreview,
           },
         },
       };
@@ -1211,6 +1281,61 @@ function handleApiRequest_(method, path, query, body, token) {
       return { status: 201, data: { message: "Dosen ditambahkan." } };
     }
 
+    if (path === "/api/admin/master/pejabat" && method === "POST") {
+      const kodeP = String(body.kode || "").trim().toUpperCase().replace(/\s+/g, "_");
+      if (!kodeP || !body.nama_pejabat) {
+        return { status: 400, data: { error: "Kode dan Nama Pejabat wajib diisi." } };
+      }
+      let ttdVal = String(body.ttd_asset || "").trim();
+      if (body.ttd_base64) {
+        const { system } = getDriveFolders_();
+        const saved = saveBase64UploadToDrive_(system, `ttd_${safeFsName_(kodeP, 20).toLowerCase()}.png`, body.ttd_base64);
+        ttdVal = saved.drive_url;
+      }
+      sheetAppend_(SHEETS.MASTER_PEJABAT, {
+        kode: kodeP,
+        a_n: body.a_n || "a.n. Dekan",
+        jabatan: body.jabatan || "",
+        nama_pejabat: body.nama_pejabat,
+        nip: body.nip || "-",
+        pangkat_gol: body.pangkat_gol || "",
+        ttd_asset: ttdVal,
+      });
+      invalidatePublicCaches_();
+      return { status: 201, data: { message: "Pejabat penandatangan ditambahkan." } };
+    }
+
+    const mPej = path.match(/^\/api\/admin\/master\/pejabat\/(\d+)$/);
+    if (mPej && method === "PUT") {
+      const pid = Number(mPej[1]);
+      const curP = sheetAll_(SHEETS.MASTER_PEJABAT).find((x) => Number(x.id) === pid);
+      if (!curP) return { status: 404, data: { error: "Pejabat tidak ditemukan." } };
+      const kodeP = String(body.kode || curP.kode).trim().toUpperCase().replace(/\s+/g, "_");
+      let ttdVal = String(body.ttd_asset !== undefined ? body.ttd_asset : curP.ttd_asset || "").trim();
+      if (body.ttd_base64) {
+        const { system } = getDriveFolders_();
+        const saved = saveBase64UploadToDrive_(system, `ttd_${safeFsName_(kodeP, 20).toLowerCase()}.png`, body.ttd_base64);
+        ttdVal = saved.drive_url;
+      }
+      sheetUpdateBy_(SHEETS.MASTER_PEJABAT, "id", pid, {
+        kode: kodeP,
+        a_n: body.a_n || curP.a_n,
+        jabatan: body.jabatan !== undefined ? body.jabatan : curP.jabatan,
+        nama_pejabat: body.nama_pejabat || curP.nama_pejabat,
+        nip: body.nip !== undefined ? body.nip : curP.nip,
+        pangkat_gol: body.pangkat_gol !== undefined ? body.pangkat_gol : curP.pangkat_gol,
+        ttd_asset: ttdVal,
+      });
+      invalidatePublicCaches_();
+      return { status: 200, data: { message: "Data pejabat diperbarui." } };
+    }
+
+    if (mPej && method === "DELETE") {
+      sheetDeleteBy_(SHEETS.MASTER_PEJABAT, "id", Number(mPej[1]));
+      invalidatePublicCaches_();
+      return { status: 200, data: { message: "Data pejabat dihapus." } };
+    }
+
     if (path === "/api/admin/parse-docx" && method === "POST") {
       const extRes = extractDocxPlaceholdersFromBytes_(body.base64);
       const { system } = getDriveFolders_();
@@ -1335,6 +1460,16 @@ function handleApiRequest_(method, path, query, body, token) {
       invalidatePublicCaches_();
       logAudit_(u.email, u.role_code, "UPDATE_LETTER_TYPE", String(lid), body.nama_surat || "");
       return { status: 200, data: { message: "Konfigurasi surat & form berhasil disimpan!" } };
+    }
+
+    if (mLid && method === "DELETE") {
+      const lid = Number(mLid[1]);
+      sheetDeleteBy_(SHEETS.FORM_TABLE_COLUMNS, "letter_id", lid);
+      sheetDeleteBy_(SHEETS.FORM_FIELDS, "letter_id", lid);
+      sheetDeleteBy_(SHEETS.LETTER_TYPES, "id", lid);
+      invalidatePublicCaches_();
+      logAudit_(u.email, u.role_code, "DELETE_LETTER_TYPE", String(lid), "Deleted");
+      return { status: 200, data: { message: "Format surat berhasil dihapus." } };
     }
   }
 

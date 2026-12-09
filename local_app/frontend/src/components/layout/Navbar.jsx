@@ -22,7 +22,12 @@ export default function Navbar() {
   const navItems = [
     { key: "home", label: "Beranda", icon: Home, show: true },
     { key: "tracking", label: "Tracking Surat", icon: FileSearch, show: true },
-    { key: "my-history", label: "Riwayat Saya", icon: History, show: Boolean(user) },
+    {
+      key: "my-history",
+      label: "Riwayat Saya",
+      icon: History,
+      show: Boolean(user && !["SUPERADMIN", "DOSEN"].includes(user.role_code)),
+    },
     {
       key: "verifier",
       label: "Verifikator",
