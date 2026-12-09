@@ -147,6 +147,8 @@ def run_all_tests() -> dict:
         # 2. Verify React Vite Build + Demo-free Empty Catalog + Custom Database Public API
         _, spa_html = cli.request("GET", "/", expect_status=200)
         assert b"Persuratan Digital FITK" in spa_html
+        _, banner_img = cli.request("GET", "/images/banner_surat_fitk.jpg", expect_status=200)
+        assert len(banner_img) > 1000
         m_js = re.search(rb'src="(/assets/[^"]+\.js)"', spa_html)
         m_css = re.search(rb'href="(/assets/[^"]+\.css)"', spa_html)
         assert m_js and m_css
@@ -161,6 +163,7 @@ def run_all_tests() -> dict:
         assert len(mpub["kaprodi"]) == 18
         assert len(mpub["dosen"]) >= 225
         assert len(mpub["custom_masters"]) >= 10
+        assert mpub["registered_users_count"] == 0
 
         _, kels = cli.request("GET", "/api/masters/wilayah?level=kel&prov=Jawa%20Barat&kab=Bogor&kec=Cileungsi", expect_status=200)
         assert len(kels["items"]) >= 10
@@ -181,6 +184,8 @@ def run_all_tests() -> dict:
         cli.request("POST", "/api/auth/reset-password", {"token": reset_tok, "new_password": "passwordBaru456"}, 200)
         logged_u = cli.login("siti.rahma@mhs.uinjkt.ac.id", "passwordBaru456")
         assert logged_u["prodi_jenjang"] == "S1" and "PGMI" in logged_u["prodi_upper"]
+        _, mpub_after = cli.request("GET", "/api/masters/public", expect_status=200)
+        assert mpub_after["registered_users_count"] == 1
         results["passed"].append("auth_register_reset_password_and_login_prefill")
 
         # 4. Superadmin Creates Verifiers, Custom Master, & Letter Formats From Scratch

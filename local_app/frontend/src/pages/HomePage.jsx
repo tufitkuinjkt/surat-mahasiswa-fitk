@@ -12,10 +12,8 @@ import {
   FileText,
   GraduationCap,
   Layers,
-  MapPin,
   ScrollText,
   Search,
-  ShieldCheck,
   Sparkles,
   Users,
 } from "lucide-react";
@@ -69,32 +67,27 @@ export default function HomePage() {
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
             {/* Hero Left Copy */}
             <FadeUp className="lg:col-span-6 space-y-5">
-              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/90 border border-brand-200/80 text-[11px] font-bold tracking-widest uppercase text-slate-500 shadow-sm">
+              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-white/90 border border-brand-200/80 text-[11px] font-bold tracking-wider uppercase text-brand-700 shadow-sm">
                 <Sparkles className="w-3.5 h-3.5 text-brand-600" />
-                <span>PENGAJUAN</span>
-                <ArrowRight className="w-3 h-3 text-brand-500" />
-                <span>VERIFIKASI</span>
-                <ArrowRight className="w-3 h-3 text-brand-500" />
-                <span>TERBIT QR</span>
+                <span>Unggul, Profesional, Kompetitif</span>
               </div>
 
               <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight text-slate-900 leading-[1.12]">
-                Persuratan Cepat
+                Persuratan Mahasiswa
                 <span className="block text-transparent bg-clip-text bg-gradient-to-r from-brand-600 to-cyan-500 mt-1">
-                  Layanan Digital FITK
+                  FITK UIN Jakarta
                 </span>
               </h1>
 
               <p className="text-sm sm:text-base text-slate-600 leading-relaxed max-w-xl">
-                Platform persuratan terpadu Fakultas Ilmu Tarbiyah dan Keguruan UIN Jakarta.
-                Pengisian form pintar terhubung Master Data, validasi Akademik &amp; Prodi
-                secara daring, QR Code otentikasi surat, serta pengarsipan subfolder otomatis.
+                Portal resmi layanan pengajuan dan pelacakan surat mahasiswa Fakultas Ilmu
+                Tarbiyah dan Keguruan UIN Syarif Hidayatullah Jakarta secara daring.
               </p>
 
               <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 pt-1">
                 <a href="#katalog-surat">
                   <Button size="md">
-                    <span>Pilih Layanan Surat</span>
+                    <span>Ajukan Surat</span>
                     <ArrowRight className="w-4 h-4" />
                   </Button>
                 </a>
@@ -110,65 +103,62 @@ export default function HomePage() {
               </div>
             </FadeUp>
 
-            {/* Hero Right Visual Card */}
+            {/* Hero Right Visual Card — Banner Surat Mahasiswa FITK */}
             <motion.div
-              initial={{ opacity: 0, scale: 0.96 }}
+              initial={{ opacity: 0.92, scale: 0.98 }}
               animate={{ opacity: 1, scale: 1 }}
-              transition={{ duration: 0.45, delay: 0.1 }}
+              transition={{ duration: 0.25, ease: "easeOut" }}
               className="lg:col-span-6 relative"
             >
               <div className="relative rounded-2xl overflow-hidden border border-white shadow-soft bg-gradient-to-br from-[#e7f7fa] to-[#f4fbfd] p-2">
                 <img
-                  src="/images/hero_illustration.jpg"
-                  alt="Ilustrasi Layanan Persuratan Digital FITK"
+                  src="/images/banner_surat_fitk.jpg"
+                  alt="Banner Surat Mahasiswa FITK UIN Jakarta"
                   className="w-full h-64 sm:h-80 lg:h-[340px] object-cover rounded-xl"
                 />
-
-                {/* Floating Micro Badge Top Right */}
-                <motion.div
-                  animate={{ y: [0, -5, 0] }}
-                  transition={{ duration: 4, repeat: Infinity, ease: "easeInOut" }}
-                  className="hidden sm:flex items-center gap-2.5 px-3.5 py-2.5 bg-white/95 backdrop-blur border border-brand-100 rounded-2xl shadow-card absolute top-5 right-5"
-                >
-                  <div className="w-8 h-8 rounded-xl bg-brand-50 text-brand-600 flex items-center justify-center">
-                    <ShieldCheck className="w-4 h-4" />
+                <div className="px-4 py-3 mt-2 bg-white/95 rounded-xl border border-brand-100 flex items-center justify-between gap-3">
+                  <div>
+                    <div className="text-xs sm:text-sm font-extrabold text-slate-900">
+                      Layanan Surat Mahasiswa FITK
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      UIN Syarif Hidayatullah Jakarta
+                    </div>
                   </div>
-                  <div className="text-xs leading-tight">
-                    <div className="font-extrabold text-slate-900">Verifikasi QR</div>
-                    <div className="text-[11px] text-slate-500">Valid • Anti-Palsu</div>
-                  </div>
-                </motion.div>
+                  <span className="px-2.5 py-1 rounded-lg bg-brand-50 text-brand-700 text-[11px] font-bold">
+                    Portal Daring
+                  </span>
+                </div>
               </div>
             </motion.div>
           </div>
 
-          {/* 2. Floating 4-Column KPI Strip */}
+          {/* 2. Floating 3-Column KPI Strip */}
           <div className="mt-10 -mb-24 relative z-10">
             <StatsStrip
               items={[
-                { icon: FileText, value: `${letters.length}`, label: "Layanan Surat Aktif" },
-                { icon: GraduationCap, value: `${(masters.prodi || []).length}`, label: "Program Studi & Kaprodi" },
-                { icon: Users, value: `${(masters.dosen || []).length}`, label: "Dosen Pembimbing Terdata" },
-                { icon: MapPin, value: "83.762", label: "Wilayah Indonesia Terindeks" },
+                { icon: FileText, value: `${letters.length}`, label: "Layanan Surat" },
+                { icon: GraduationCap, value: `${(masters.prodi || []).length}`, label: "Program Studi" },
+                { icon: Users, value: `${masters.registered_users_count ?? 0}`, label: "Jumlah Pengguna" },
               ]}
             />
           </div>
         </div>
       </section>
 
-      {/* 3. Layanan Persuratan Grid Section */}
+      {/* 3. Layanan Persuratan Mahasiswa Grid Section */}
       <section id="katalog-surat" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-16 space-y-8">
         <div className="text-center max-w-2xl mx-auto space-y-2.5">
           <div className="text-[11px] font-bold tracking-[0.2em] uppercase text-slate-400">
-            KATALOG LAYANAN PERSURATAN DIGITAL
+            LAYANAN SURAT MAHASISWA FITK
           </div>
           <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 leading-snug">
-            Lebih Dari Sekadar Formulir,
-            <span className="block text-brand-600">Semua Proses Terhubung Otomatis</span>
+            Layanan Administrasi Surat,
+            <span className="block text-brand-600">Cepat, Tertib &amp; Terintegrasi</span>
           </h2>
           <p className="text-sm text-slate-600">
-            Pilih jenis surat yang dibutuhkan. Setiap surat memiliki aturan pengisian, pemetaan
-            verifikator (Akademik / Prodi), serta format penomoran dan warna tema resmi.
+            Pilih jenis surat mahasiswa Fakultas Ilmu Tarbiyah dan Keguruan UIN Syarif Hidayatullah
+            Jakarta sesuai kebutuhan akademik maupun kemahasiswaan Anda.
           </p>
         </div>
 
@@ -211,25 +201,19 @@ export default function HomePage() {
             </div>
             <h3 className="text-base font-extrabold text-slate-900">
               {letters.length === 0
-                ? "Belum Ada Format Surat Aktif"
+                ? "Belum Ada Layanan Surat Tersedia"
                 : "Surat Tidak Ditemukan"}
             </h3>
             <p className="text-xs sm:text-sm text-slate-500 max-w-md mx-auto">
               {letters.length === 0
-                ? "Database master (Prodi, Kaprodi, Dosen, Wilayah, & Custom Database) telah siap. Superadmin dapat membuat format surat baru di menu Custom Form & Surat."
+                ? "Daftar layanan surat mahasiswa FITK UIN Jakarta akan tampil di halaman ini setelah diaktifkan oleh bagian terkait."
                 : "Coba ubah kata kunci pencarian atau pilih kategori lain."}
             </p>
-            {letters.length === 0 && (
+            {letters.length === 0 && user?.role_code === "SUPERADMIN" && (
               <div className="pt-2">
-                {user?.role_code === "SUPERADMIN" ? (
-                  <Button onClick={() => navigate("admin")}>
-                    Buat Format Surat di Superadmin →
-                  </Button>
-                ) : (
-                  <Button variant="secondary" onClick={() => navigate("login")}>
-                    Masuk sebagai Superadmin →
-                  </Button>
-                )}
+                <Button onClick={() => navigate("admin")}>
+                  Kelola Format Surat →
+                </Button>
               </div>
             )}
           </Card>

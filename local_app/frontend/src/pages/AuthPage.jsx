@@ -239,7 +239,7 @@ export default function AuthPage({ initialMode = "login" }) {
             {mode === "forgot" && (
               <form onSubmit={handleForgot} className="space-y-4">
                 <div className="p-3.5 rounded-xl bg-brand-50 border border-brand-100 text-xs text-brand-900">
-                  Token reset password akan dikirimkan ke Kotak Masuk Email lokal (ikon Email pada navigasi atas).
+                  Token atau tautan reset password akan dikirimkan ke alamat email akun Anda yang terdaftar.
                 </div>
                 <FieldLabel label="Email Akun Terdaftar" required>
                   <Input
@@ -311,10 +311,6 @@ export default function AuthPage({ initialMode = "login" }) {
               <div className="p-3 rounded-xl bg-white border border-slate-200/80">
                 <div className="font-bold text-slate-900 mb-0.5">Pengguna Umum / Mahasiswa</div>
                 Silakan buat akun mandiri melalui tab <b>Daftar Pengguna Umum</b>. Jika lupa kata sandi, gunakan tab <b>Lupa / Reset Password</b>.
-              </div>
-              <div className="p-3 rounded-xl bg-white border border-slate-200/80">
-                <div className="font-bold text-slate-900 mb-0.5">Verifikator &amp; Program Studi</div>
-                Akun Verifikator Akademik maupun Kaprodi/Admin Prodi dikelola terpusat oleh Superadmin di menu <b>Role &amp; Pengguna</b>.
               </div>
             </div>
           </Card>

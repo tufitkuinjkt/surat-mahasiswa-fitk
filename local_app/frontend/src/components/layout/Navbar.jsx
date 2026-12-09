@@ -6,7 +6,6 @@ import {
   History,
   Home,
   LogOut,
-  Mail,
   Menu,
   ShieldCheck,
   Sliders,
@@ -17,7 +16,7 @@ import { useApp } from "../../context/AppContext";
 import Button from "../ui/Button";
 
 export default function Navbar() {
-  const { user, route, navigate, logout, outboxCount, setOutboxOpen } = useApp();
+  const { user, route, navigate, logout } = useApp();
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const navItems = [
@@ -97,19 +96,6 @@ export default function Navbar() {
 
         {/* Right Actions */}
         <div className="hidden md:flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => setOutboxOpen(true)}
-            className="inline-flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-50 hover:bg-brand-50 text-slate-700 hover:text-brand-700 border border-slate-200/80 transition"
-            title="Simulasi Kotak Masuk Email Notifikasi"
-          >
-            <Mail className="w-4 h-4 text-brand-600" />
-            <span>Email</span>
-            <span className="px-1.5 py-0.5 rounded-lg bg-brand-600 text-white text-[10px] font-bold">
-              {outboxCount}
-            </span>
-          </button>
-
           {user ? (
             <div className="flex items-center gap-2 pl-2 border-l border-slate-200">
               <div className="text-right hidden xl:block leading-tight">
@@ -136,14 +122,6 @@ export default function Navbar() {
 
         {/* Mobile Menu Trigger */}
         <div className="flex lg:hidden items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setOutboxOpen(true)}
-            className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl text-xs font-bold bg-brand-50 text-brand-700 border border-brand-200"
-          >
-            <Mail className="w-4 h-4" />
-            <span>{outboxCount}</span>
-          </button>
           <button
             type="button"
             onClick={() => setMobileOpen((v) => !v)}

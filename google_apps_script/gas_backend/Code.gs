@@ -223,9 +223,17 @@ function handleApiRequest_(method, path, query, body, token) {
         items,
       };
     });
+    const regUsersCount = sheetAll_(SHEETS.USERS).filter((usr) => usr.role_code === "USER").length;
     return {
       status: 200,
-      data: { prodi, kaprodi, dosen, pejabat, custom_masters: customMasters },
+      data: {
+        prodi,
+        kaprodi,
+        dosen,
+        pejabat,
+        custom_masters: customMasters,
+        registered_users_count: regUsersCount,
+      },
     };
   }
 

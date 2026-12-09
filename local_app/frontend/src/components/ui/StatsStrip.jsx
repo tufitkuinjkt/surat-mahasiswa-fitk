@@ -2,14 +2,19 @@ import React from "react";
 import { motion } from "framer-motion";
 
 export default function StatsStrip({ items = [] }) {
+  const gridCols =
+    items.length === 3
+      ? "grid-cols-1 sm:grid-cols-3 lg:grid-cols-3"
+      : "grid-cols-1 sm:grid-cols-2 lg:grid-cols-4";
+
   return (
     <motion.div
-      initial={{ opacity: 0, y: 16 }}
+      initial={{ opacity: 0.92, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.4, delay: 0.12 }}
+      transition={{ duration: 0.25, ease: "easeOut" }}
       className="bg-white rounded-2xl border border-slate-100 shadow-soft px-4 py-4 sm:px-6 sm:py-5"
     >
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 lg:gap-0 lg:divide-x divide-slate-100">
+      <div className={`grid ${gridCols} gap-3 sm:gap-4 lg:gap-0 lg:divide-x divide-slate-100`}>
         {items.map((item, idx) => {
           const Icon = item.icon;
           return (

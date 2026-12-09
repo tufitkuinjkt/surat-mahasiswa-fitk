@@ -783,12 +783,14 @@ class PersuratanHandler(BaseHTTPRequestHandler):
                         "is_system": bool(cm["is_system"]),
                         "items": items,
                     }
+                reg_users_cnt = conn.execute("SELECT COUNT(*) FROM users WHERE role_code='USER'").fetchone()[0]
                 self._send_json(200, {
                     "prodi": prodi,
                     "kaprodi": kaprodi,
                     "dosen": dosen,
                     "pejabat": pejabat,
                     "custom_masters": custom_masters,
+                    "registered_users_count": reg_users_cnt,
                 })
                 return
 
