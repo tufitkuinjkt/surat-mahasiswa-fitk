@@ -957,7 +957,7 @@ export default function AdminCustomFormTab() {
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div className="space-y-4">
                         <FieldLabel label={`Subjek Email (${emCfg.label})`}>
                           <Input
                             placeholder={emCfg.defaultSubj}
@@ -972,7 +972,7 @@ export default function AdminCustomFormTab() {
                           hint="Placeholder: {{Nama Lengkap}}, {{NIM Mahasiswa}}, {{Nomor Ajuan}}, {{Nomor Surat}}, {{Link PDF}}, {{Link View Surat}}, {{Catatan}}"
                         >
                           <Textarea
-                            rows={4}
+                            rows={5}
                             placeholder={emCfg.defaultBody}
                             value={draft[emCfg.body] || ""}
                             onChange={(e) =>

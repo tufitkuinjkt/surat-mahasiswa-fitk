@@ -117,7 +117,7 @@ export default function AdminSettingsTab() {
   ).replace(/\/$/, "")}/?page=login`;
 
   return (
-    <Card className="max-w-3xl">
+    <Card className="w-full max-w-5xl">
       <div className="flex items-center gap-3 mb-6 pb-4 border-b border-slate-100">
         <div className="w-10 h-10 rounded-xl bg-brand-50 text-brand-600 flex items-center justify-center">
           <Settings className="w-5 h-5" />
@@ -179,46 +179,55 @@ export default function AdminSettingsTab() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-            <FieldLabel
-              label="Nomor Induk Terakhir Saat Ini"
-              hint={`Nomor urut berikutnya: ${nextNumFormatted}`}
-              required
-            >
-              <Input
-                type="number"
-                min={0}
-                value={form.nomor_induk_last}
-                onChange={(e) => setForm((p) => ({ ...p, nomor_induk_last: e.target.value }))}
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
+            <div className="md:col-span-3">
+              <FieldLabel
+                label="Nomor Induk Terakhir"
+                hint={`Urut berikutnya: ${nextNumFormatted}`}
                 required
-              />
-            </FieldLabel>
-            <FieldLabel
-              label="Pengaturan Digit Nomor"
-              hint="Misal 3 digit: urut 1 menjadi 001"
-            >
-              <Select
-                value={String(form.nomor_surat_digits ?? 0)}
-                onChange={(e) =>
-                  setForm((p) => ({ ...p, nomor_surat_digits: parseInt(e.target.value, 10) || 0 }))
-                }
               >
-                <option value="0">Tanpa Nol Depan (1, 2, 228)</option>
-                <option value="2">2 Digit (01, 02, ...)</option>
-                <option value="3">3 Digit (001, 002, ...)</option>
-                <option value="4">4 Digit (0001, 0002, ...)</option>
-                <option value="5">5 Digit (00001, 00002, ...)</option>
-              </Select>
-            </FieldLabel>
-            <FieldLabel label="Pola Default Terusan Nomor Surat">
-              <Input
-                value={form.nomor_surat_pattern_default || ""}
-                onChange={(e) =>
-                  setForm((p) => ({ ...p, nomor_surat_pattern_default: e.target.value }))
-                }
-                placeholder="B-{{NOMOR}}/F1/KM.01.3/{{BULAN_ROMAWI}}/{{TAHUN}}"
-              />
-            </FieldLabel>
+                <Input
+                  type="number"
+                  min={0}
+                  value={form.nomor_induk_last}
+                  onChange={(e) => setForm((p) => ({ ...p, nomor_induk_last: e.target.value }))}
+                  required
+                />
+              </FieldLabel>
+            </div>
+            <div className="md:col-span-4">
+              <FieldLabel
+                label="Pengaturan Digit Nomor"
+                hint="Misal 3 digit: urut 1 menjadi 001"
+              >
+                <Select
+                  value={String(form.nomor_surat_digits ?? 0)}
+                  onChange={(e) =>
+                    setForm((p) => ({ ...p, nomor_surat_digits: parseInt(e.target.value, 10) || 0 }))
+                  }
+                >
+                  <option value="0">Tanpa Nol Depan (1, 2, 228)</option>
+                  <option value="2">2 Digit (01, 02, ...)</option>
+                  <option value="3">3 Digit (001, 002, ...)</option>
+                  <option value="4">4 Digit (0001, 0002, ...)</option>
+                  <option value="5">5 Digit (00001, 00002, ...)</option>
+                </Select>
+              </FieldLabel>
+            </div>
+            <div className="md:col-span-5">
+              <FieldLabel
+                label="Pola Default Terusan Nomor Surat"
+                hint="Variabel: {{NOMOR}}, {{BULAN_ROMAWI}}, {{BULAN_ANGKA}}, {{TAHUN}}"
+              >
+                <Input
+                  value={form.nomor_surat_pattern_default || ""}
+                  onChange={(e) =>
+                    setForm((p) => ({ ...p, nomor_surat_pattern_default: e.target.value }))
+                  }
+                  placeholder="B-{{NOMOR}}/F1/KM.01.3/{{BULAN_ROMAWI}}/{{TAHUN}}"
+                />
+              </FieldLabel>
+            </div>
           </div>
         </div>
 
