@@ -1,0 +1,49 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    font-family: "Plus Jakarta Sans", "Inter", system-ui, sans-serif;
+  }
+
+  body {
+    background-color: #f6fbfc;
+    color: #0f172a;
+  }
+}
+
+.hero-aura {
+  background: radial-gradient(62% 72% at 74% 38%, rgba(20, 184, 166, 0.16) 0%, rgba(14, 165, 233, 0.08) 45%, rgba(246, 251, 252, 0) 100%),
+    linear-gradient(180deg, #effafd 0%, #f6fbfc 65%, #ffffff 100%);
+}
+
+.cta-banner-grad {
+  background: linear-gradient(110deg, #e5f7fa 0%, #f1fbfd 48%, #d9f2f7 100%);
+}
+
+/* Custom crisp scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: #f1f5f9;
+}
+::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 8px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+  }
+}

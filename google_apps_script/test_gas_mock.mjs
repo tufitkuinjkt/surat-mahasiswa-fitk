@@ -1,0 +1,296 @@
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
+import { fileURLToPath } from "node:url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const GAS_DIR = path.join(__dirname, "gas_backend");
+const SEED_DIR = path.join(__dirname, "seed_exports");
+
+// --- Mock Google Workspace Runtime ---
+const scriptProps = new Map();
+const sentEmails = [];
+const mockSheetsStore = new Map(); // ssId -> { sheets: Map(name -> rows[][]) }
+const mockDriveFiles = new Map(); // fileId -> { id, name, bytes, mimeType, folderId, url }
+const mockDriveFolders = new Map(); // folderId -> { id, name, parentId }
+let idSeq = 100;
+const nextUid = (p) => `${p}_${++idSeq}`;
+
+function makeFolderWrapper(fid) {
+  return {
+    getId: () => fid,
+    getName: () => mockDriveFolders.get(fid).name,
+    getUrl: () => `https://drive.google.com/drive/folders/${fid}`,
+    getFoldersByName: (name) => {
+      const list = [...mockDriveFolders.values()].filter((f) => f.parentId === fid && f.name === name);
+      let i = 0;
+      return { hasNext: () => i < list.length, next: () => makeFolderWrapper(list[i++].id) };
+    },
+    getFolders: () => {
+      const list = [...mockDriveFolders.values()].filter((f) => f.parentId === fid);
+      let i = 0;
+      return { hasNext: () => i < list.length, next: () => makeFolderWrapper(list[i++].id) };
+    },
+    createFolder: (name) => {
+      const nf = nextUid("fld");
+      mockDriveFolders.set(nf, { id: nf, name, parentId: fid });
+      return makeFolderWrapper(nf);
+    },
+    getFilesByName: (name) => {
+      const list = [...mockDriveFiles.values()].filter((f) => f.folderId === fid && f.name === name);
+      let i = 0;
+      return { hasNext: () => i < list.length, next: () => makeFileWrapper(list[i++].id) };
+    },
+    getFiles: () => {
+      const list = [...mockDriveFiles.values()].filter((f) => f.folderId === fid);
+      let i = 0;
+      return { hasNext: () => i < list.length, next: () => makeFileWrapper(list[i++].id) };
+    },
+    createFile: (blob) => {
+      const nfid = nextUid("fil");
+      mockDriveFiles.set(nfid, {
+        id: nfid,
+        name: blob.getName(),
+        bytes: blob.getBytes(),
+        mimeType: blob.getContentType(),
+        folderId: fid,
+        url: `https://drive.google.com/file/d/${nfid}/view`,
+      });
+      return makeFileWrapper(nfid);
+    },
+  };
+}
+
+function makeFileWrapper(fileId) {
+  return {
+    getId: () => fileId,
+    getName: () => mockDriveFiles.get(fileId).name,
+    getUrl: () => mockDriveFiles.get(fileId).url,
+    getSize: () => mockDriveFiles.get(fileId).bytes.length,
+    getBlob: () => makeBlob(mockDriveFiles.get(fileId).bytes, mockDriveFiles.get(fileId).mimeType, mockDriveFiles.get(fileId).name),
+    moveTo: (folderWrap) => {
+      mockDriveFiles.get(fileId).folderId = folderWrap.getId();
+    },
+    setSharing: () => {},
+  };
+}
+
+function makeBlob(data, mimeType = "application/octet-stream", name = "blob") {
+  const buf = Buffer.isBuffer(data) ? data : Buffer.from(String(data || ""), "utf8");
+  return {
+    getBytes: () => buf,
+    getDataAsString: (enc = "utf8") => buf.toString(enc.toLowerCase() === "utf-8" ? "utf8" : enc),
+    getName: () => name,
+    setName: (n) => makeBlob(buf, mimeType, n),
+    getContentType: () => mimeType,
+    getAs: (targetMime) => {
+      if (targetMime === "application/pdf") {
+        return makeBlob(Buffer.from(`%PDF-1.4\n%Mock GAS PDF from ${name}\n%%EOF\n`), "application/pdf", `${name}.pdf`);
+      }
+      return makeBlob(buf, targetMime, name);
+    },
+  };
+}
+
+function makeSheetWrapper(ssObj, shName) {
+  const rows = ssObj.sheets.get(shName);
+  return {
+    getLastRow: () => rows.length,
+    setFrozenRows: () => {},
+    appendRow: (arr) => rows.push([...arr]),
+    deleteRow: (rowIdx1) => rows.splice(rowIdx1 - 1, 1),
+    getRange: (r, c, nr = 1, nc = 1) => ({
+      getValues: () => rows.slice(r - 1, r - 1 + nr).map((row) => row.slice(c - 1, c - 1 + nc)),
+      setValues: (mat) => {
+        for (let i = 0; i < mat.length; i++) {
+          while (rows.length < r - 1 + i + 1) rows.push([]);
+          for (let j = 0; j < mat[i].length; j++) {
+            rows[r - 1 + i][c - 1 + j] = mat[i][j];
+          }
+        }
+      },
+      clearContent: () => rows.splice(r - 1, nr),
+      setBackground: function () { return this; },
+      setFontColor: function () { return this; },
+      setFontWeight: function () { return this; },
+    }),
+  };
+}
+
+function makeSsWrapper(ssId) {
+  const ssObj = mockSheetsStore.get(ssId);
+  return {
+    getId: () => ssId,
+    getUrl: () => `https://docs.google.com/spreadsheets/d/${ssId}/edit`,
+    getSheets: () => [...ssObj.sheets.keys()].map((n) => makeSheetWrapper(ssObj, n)),
+    getSheetByName: (n) => (ssObj.sheets.has(n) ? makeSheetWrapper(ssObj, n) : null),
+    insertSheet: (n) => {
+      if (!ssObj.sheets.has(n)) ssObj.sheets.set(n, []);
+      return makeSheetWrapper(ssObj, n);
+    },
+    deleteSheet: () => {},
+  };
+}
+
+const sandbox = {
+  console,
+  URLSearchParams,
+  PropertiesService: {
+    getScriptProperties: () => ({
+      getProperty: (k) => scriptProps.get(k) || null,
+      setProperty: (k, v) => scriptProps.set(k, String(v)),
+    }),
+  },
+  SpreadsheetApp: {
+    getActiveSpreadsheet: () => null,
+    create: (name) => {
+      const id = nextUid("ss");
+      mockSheetsStore.set(id, { name, sheets: new Map([["Sheet1", []]]) });
+      return makeSsWrapper(id);
+    },
+    openById: (id) => makeSsWrapper(id),
+  },
+  DriveApp: {
+    Access: { ANYONE_WITH_LINK: "ANYONE_WITH_LINK" },
+    Permission: { VIEW: "VIEW" },
+    getFoldersByName: (name) => {
+      const list = [...mockDriveFolders.values()].filter((f) => !f.parentId && f.name === name);
+      let i = 0;
+      return { hasNext: () => i < list.length, next: () => makeFolderWrapper(list[i++].id) };
+    },
+    createFolder: (name) => {
+      const id = nextUid("fld");
+      mockDriveFolders.set(id, { id, name, parentId: null });
+      return makeFolderWrapper(id);
+    },
+    getFolderById: (id) => makeFolderWrapper(id),
+    getFileById: (id) => makeFileWrapper(id),
+  },
+  DocumentApp: { ParagraphHeading: { HEADING3: "H3" } },
+  MailApp: { sendEmail: (msg) => sentEmails.push(msg) },
+  LockService: { getScriptLock: () => ({ waitLock: () => {}, releaseLock: () => {} }) },
+  ContentService: {
+    MimeType: { JSON: "JSON" },
+    createTextOutput: (txt) => ({ setMimeType: () => txt }),
+  },
+  ScriptApp: { getService: () => ({ getUrl: () => "https://script.google.com/macros/s/MOCK/exec" }) },
+  Utilities: {
+    DigestAlgorithm: { SHA_256: "sha256" },
+    Charset: { UTF_8: "utf8" },
+    getUuid: () => crypto.randomUUID(),
+    formatDate: (dt, _tz, fmt) => {
+      const d = new Date(dt);
+      const pad = (n) => String(n).padStart(2, "0");
+      if (fmt === "d") return String(d.getDate());
+      if (fmt === "M") return String(d.getMonth() + 1);
+      if (fmt === "yyyy") return String(d.getFullYear());
+      if (fmt === "yyyyMMdd_HHmmss") return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+    },
+    computeDigest: (_alg, str) => Array.from(crypto.createHash("sha256").update(str, "utf8").digest()),
+    base64Decode: (b64) => Buffer.from(b64, "base64"),
+    newBlob: (data, mime, name) => makeBlob(data, mime, name),
+    unzip: () => [],
+  },
+};
+
+const ctx = vm.createContext(sandbox);
+for (const file of ["Config.gs", "SheetsDb.gs", "DriveMailer.gs", "Auth.gs", "Code.gs"]) {
+  vm.runInContext(fs.readFileSync(path.join(GAS_DIR, file), "utf8"), ctx, { filename: file });
+}
+
+// 1. Run setupDatabaseAndDrive()
+const setupRes = ctx.setupDatabaseAndDrive();
+assert.ok(setupRes.spreadsheetId && setupRes.driveRootId && setupRes.systemFolderId);
+
+// 2. Upload real exported JSON files to _SYSTEM_TEMPLATES mock Drive folder & run importCustomDatabaseFromDrive()
+const sysFolder = sandbox.DriveApp.getFolderById(setupRes.systemFolderId);
+sysFolder.createFile(makeBlob(fs.readFileSync(path.join(SEED_DIR, "custom_database_seed.json")), "application/json", "custom_database_seed.json"));
+sysFolder.createFile(makeBlob(fs.readFileSync(path.join(SEED_DIR, "wilayah_tree_seed.json")), "application/json", "wilayah_tree_seed.json"));
+
+const impRes = ctx.importCustomDatabaseFromDrive();
+assert.equal(impRes.prodi, 18);
+assert.equal(impRes.kaprodi, 18);
+assert.equal(impRes.dosen, 225);
+assert.equal(impRes.nomor_induk, 25);
+
+const callApi = (method, apiPath, body = {}, token = "", query = "") =>
+  JSON.parse(ctx.apiProxy(JSON.stringify({ method, path: apiPath, query, body, token })));
+
+// 3. Verify 0 letters & Custom DB ready
+assert.equal(callApi("GET", "/api/letters").letters.length, 0);
+assert.equal(callApi("GET", "/api/masters/public").prodi.length, 18);
+assert.ok(callApi("GET", "/api/masters/wilayah", {}, "", "level=kel&prov=Jawa%20Barat&kab=Bogor&kec=Cileungsi").items.length >= 10);
+
+// 4. Login Superadmin & Create Custom Letter with Form Kolom
+const loginRes = callApi("POST", "/api/auth/login", { email: "admin@fitk.uinjkt.ac.id", password: "admin123" });
+assert.ok(loginRes.token);
+const admTok = loginRes.token;
+
+const ltRes = callApi("POST", "/api/admin/letters", {
+  kode: "SK-GAS",
+  nama_surat: "Surat Pengujian GAS",
+  requires_validation: false,
+  fields: [
+    { label: "Email Aktif", placeholder_key: "Email Aktif", category: "TEXT", sub_type: "SHORT_TEXT", text_case: "LOWER", input_format: "EMAIL", is_required: 1 },
+    { label: "Nama Lengkap", placeholder_key: "Nama Lengkap", category: "TEXT", sub_type: "SHORT_TEXT", text_case: "UPPER", is_required: 1 },
+    { label: "NIM Mahasiswa", placeholder_key: "NIM Mahasiswa", category: "TEXT", sub_type: "SHORT_TEXT", is_number_only: 1, is_required: 1 },
+    { label: "Program Studi", placeholder_key: "Program Studi", category: "TEXT", sub_type: "DROPDOWN", options_source: "MASTER", master_code: "MASTER_PRODI", is_required: 1 },
+    {
+      label: "Daftar Anggota",
+      placeholder_key: "Daftar Anggota",
+      category: "COLUMN_GROUP",
+      columns: [
+        { col_header: "Nama", sub_type: "SHORT_TEXT", text_case: "TITLE", is_required: 1 },
+        { col_header: "Email", sub_type: "SHORT_TEXT", text_case: "LOWER", input_format: "EMAIL", is_required: 1 },
+      ],
+    },
+  ],
+}, admTok);
+assert.ok(ltRes.id);
+
+// 5. Register Student, Submit Auto-Approve Letter -> Check LockService Numbering, PDF in Drive Subfolder & Email
+callApi("POST", "/api/auth/register", {
+  nama_lengkap: "mahasiswa uji",
+  nim_nip: "11220183000011",
+  email: "mhs.gas@uinjkt.ac.id",
+  password: "password123",
+  prodi_id: 11,
+});
+const mhsTok = callApi("POST", "/api/auth/login", { email: "mhs.gas@uinjkt.ac.id", password: "password123" }).token;
+
+const subRes = callApi("POST", "/api/submissions", {
+  letter_id: ltRes.id,
+  payload: {
+    "Email Aktif": "MHS.GAS@UINJKT.AC.ID",
+    "Nama Lengkap": "mahasiswa uji",
+    "NIM Mahasiswa": "11220183000011",
+    "Program Studi": "PENDIDIKAN GURU MADRASAH IBTIDAIYAH (PGMI)",
+  },
+  table_rows: {
+    "Daftar Anggota": [{ Nama: "budi santoso", Email: "Budi@Test.ID" }],
+  },
+  files: {},
+}, mhsTok);
+
+assert.equal(subRes.status_surat, "Surat Terbit");
+assert.equal(subRes.nomor_induk, 228);
+assert.ok(subRes.pdf_url.includes("drive.google.com"));
+
+const suratView = callApi("GET", "/api/public/surat", {}, "", `no=${encodeURIComponent(subRes.nomor_ajuan)}`);
+assert.equal(suratView.surat.validity_status, "VALID");
+assert.equal(suratView.surat.payload["Nama Lengkap"], "MAHASISWA UJI");
+assert.equal(suratView.surat.tables["Daftar Anggota"][0].Nama, "Budi Santoso");
+assert.equal(suratView.surat.tables["Daftar Anggota"][0].Email, "budi@test.id");
+assert.ok(sentEmails.length >= 2);
+
+console.log(JSON.stringify({
+  gas_mock_status: "ALL_PASSED",
+  prodi_imported: impRes.prodi,
+  dosen_imported: impRes.dosen,
+  issued_nomor_induk: subRes.nomor_induk,
+  drive_pdf_url: subRes.pdf_url,
+  emails_sent_via_mailapp: sentEmails.length,
+}, null, 2));

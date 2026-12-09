@@ -1,0 +1,379 @@
+"""End-to-End Test Suite for Clean (Demo-Free, Format-Free Custom DB) Persuratan FITK.
+
+Verifies:
+1. Production SQLite seed contains ONLY Custom Database + Superadmin (0 demo accounts, 0 pre-seeded letters, 0 demo submissions).
+2. QR & PDF engine integrity.
+3. React Vite production build + asset serving + Demo-free Home/Tracking/Auth behavior.
+4. Superadmin creates custom masters & new letter formats dynamically (validation toggle, Akademik/Prodi routing,
+   Form Kolom with full per-column rules including Title Case, Email, digits, Allow Other, Upload rules, Folder Besar).
+5. End-to-end execution of Auto-Approve, File Validation, Akademik Verification, Prodi Kaprodi Scoping + Revisi + Tolak, and Subfolder+PDF output.
+"""
+
+from __future__ import annotations
+
+import base64
+import io
+import json
+import os
+import re
+import shutil
+import sqlite3
+import sys
+import tempfile
+import threading
+import urllib.error
+import urllib.parse
+import urllib.request
+import zipfile
+
+APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if APP_DIR not in sys.path:
+    sys.path.insert(0, APP_DIR)
+
+import db_init
+import qr_pdf
+import server
+
+
+class HttpClient:
+    def __init__(self, base_url: str):
+        self.base_url = base_url
+        self.token: str | None = None
+
+    def request(self, method: str, path: str, body=None, expect_status: int | tuple[int, ...] = 200):
+        headers = {}
+        data = None
+        if self.token:
+            headers["Authorization"] = f"Bearer {self.token}"
+        if body is not None:
+            headers["Content-Type"] = "application/json; charset=utf-8"
+            data = json.dumps(body, ensure_ascii=False).encode("utf-8")
+
+        req = urllib.request.Request(f"{self.base_url}{path}", data=data, headers=headers, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                status = resp.status
+                raw = resp.read()
+                ctype = resp.headers.get("Content-Type", "")
+        except urllib.error.HTTPError as e:
+            status = e.code
+            raw = e.read()
+            ctype = e.headers.get("Content-Type", "")
+
+        expected = (expect_status,) if isinstance(expect_status, int) else expect_status
+        assert status in expected, f"{method} {path} returned {status}, expected {expected}: {raw[:400]!r}"
+        if "application/json" in ctype:
+            return status, json.loads(raw.decode("utf-8"))
+        return status, raw
+
+    def login(self, email: str, password: str):
+        _, res = self.request("POST", "/api/auth/login", {"email": email, "password": password}, 200)
+        self.token = res["token"]
+        return res["user"]
+
+
+def make_mini_docx(placeholders: list[str]) -> str:
+    doc_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        "<w:body>"
+        + "".join(f"<w:p><w:r><w:t>Field: {{{{{ph}}}}}</w:t></w:r></w:p>" for ph in placeholders)
+        + "</w:body></w:document>"
+    )
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("[Content_Types].xml", '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"></Types>')
+        z.writestr("word/document.xml", doc_xml)
+    return "data:application/vnd.openxmlformats-officedocument.wordprocessingml.document;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+
+
+def run_all_tests() -> dict:
+    # Verify clean initial state (no demo users/letters/submissions)
+    seed_summary = db_init.seed_all(force_reset=False)
+    assert seed_summary["users"] == 1, f"Expected 1 Superadmin only, got {seed_summary['users']}"
+    assert seed_summary["letter_types"] == 0, f"Expected 0 pre-seeded letters, got {seed_summary['letter_types']}"
+    assert seed_summary["submissions"] == 0, f"Expected 0 demo submissions, got {seed_summary['submissions']}"
+
+    tmp_dir = tempfile.mkdtemp(prefix="fitk_clean_e2e_")
+    orig_db = db_init.DB_PATH
+    orig_drive = db_init.DRIVE_ROOT
+    srv = None
+
+    try:
+        test_db = os.path.join(tmp_dir, "test.db")
+        test_drive = os.path.join(tmp_dir, "drive")
+
+        src_conn = sqlite3.connect(orig_db)
+        dst_conn = sqlite3.connect(test_db)
+        src_conn.backup(dst_conn)
+        src_conn.close()
+        dst_conn.close()
+
+        shutil.copytree(orig_drive, test_drive)
+        db_init.DB_PATH = test_db
+        db_init.DRIVE_ROOT = test_drive
+        server.DB_PATH = test_db
+        server.DRIVE_ROOT = test_drive
+
+        srv = server.run_server(port=0)
+        port = srv.server_address[1]
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        base_url = f"http://127.0.0.1:{port}"
+        cli = HttpClient(base_url)
+
+        results = {"passed": [], "seed_check": seed_summary}
+
+        # 1. Verify QR & PDF Generator
+        mat = qr_pdf._build_qr_matrix("http://localhost:8765/?page=surat&no=UJI-001&sig=abc1234567")
+        assert len(mat) >= 21 and all(mat[0][c] == 1 for c in range(7))
+        assert "<svg" in qr_pdf.render_qr_svg("http://localhost:8765/?page=surat&no=UJI-001")
+        pdf_sample = qr_pdf.generate_letter_pdf_bytes({
+            "title": "SURAT UJI",
+            "nomor_surat": "B-228/F1/KM.01.3/XII/2026",
+            "nomor_ajuan": "UJI-001",
+            "tanggal_surat": "9 Desember 2026",
+            "theme_color_hex": "#0D949E",
+            "accent_style": "RIBBON",
+            "intro_paragraphs": ["Dekan menerangkan:"],
+            "kv_rows": [("Nama", "SITI RAHMAWATI")],
+            "body_paragraphs": ["Adalah mahasiswa aktif."],
+            "signer": {"a_n": "a.n. Dekan", "jabatan": "Kabag TU", "nama": "Imam Thobroni", "nip": "1973"},
+            "qr_url": "http://localhost:8765/?page=surat&no=UJI-001",
+        })
+        assert pdf_sample.startswith(b"%PDF-1.4") and b"%%EOF" in pdf_sample[-64:]
+        results["passed"].append("qr_and_pdf_generation")
+
+        # 2. Verify React Vite Build + Demo-free Empty Catalog + Custom Database Public API
+        _, spa_html = cli.request("GET", "/", expect_status=200)
+        assert b"Persuratan Digital FITK" in spa_html
+        m_js = re.search(rb'src="(/assets/[^"]+\.js)"', spa_html)
+        m_css = re.search(rb'href="(/assets/[^"]+\.css)"', spa_html)
+        assert m_js and m_css
+        _, js_raw = cli.request("GET", m_js.group(1).decode("ascii"), expect_status=200)
+        assert b"Akun Demo" not in js_raw and b"DEMO_ACCOUNTS" not in js_raw, "Demo UI still present in React bundle!"
+
+        _, init_letters = cli.request("GET", "/api/letters", expect_status=200)
+        assert len(init_letters["letters"]) == 0, "Expected 0 pre-seeded letters!"
+
+        _, mpub = cli.request("GET", "/api/masters/public", expect_status=200)
+        assert len(mpub["prodi"]) == 18
+        assert len(mpub["kaprodi"]) == 18
+        assert len(mpub["dosen"]) >= 225
+        assert len(mpub["custom_masters"]) >= 10
+
+        _, kels = cli.request("GET", "/api/masters/wilayah?level=kel&prov=Jawa%20Barat&kab=Bogor&kec=Cileungsi", expect_status=200)
+        assert len(kels["items"]) >= 10
+        results["passed"].append("clean_demo_free_catalog_and_custom_database")
+
+        # 3. Auth Register + Forgot/Reset Password
+        _, _ = cli.request("POST", "/api/auth/register", {
+            "nama_lengkap": "Siti Rahmawati",
+            "nim_nip": "11220183000099",
+            "email": "siti.rahma@mhs.uinjkt.ac.id",
+            "password": "passwordAwal123",
+            "prodi_id": 11,  # PGMI
+        }, 201)
+        _, _ = cli.request("POST", "/api/auth/forgot-password", {"email": "siti.rahma@mhs.uinjkt.ac.id"}, 200)
+        _, outbox = cli.request("GET", "/api/email-outbox", expect_status=200)
+        reset_mail = next(m for m in outbox["emails"] if m["trigger_type"] == "Reset_Password")
+        reset_tok = re.search(r"Token Reset:\s*(\S+)", reset_mail["body_text"]).group(1)
+        cli.request("POST", "/api/auth/reset-password", {"token": reset_tok, "new_password": "passwordBaru456"}, 200)
+        logged_u = cli.login("siti.rahma@mhs.uinjkt.ac.id", "passwordBaru456")
+        assert logged_u["prodi_jenjang"] == "S1" and "PGMI" in logged_u["prodi_upper"]
+        results["passed"].append("auth_register_reset_password_and_login_prefill")
+
+        # 4. Superadmin Creates Verifiers, Custom Master, & Letter Formats From Scratch
+        cli.login("admin@fitk.uinjkt.ac.id", "admin123")
+        pgmi_id = next(p["id"] for p in mpub["prodi"] if p["singkatan"] == "PGMI")
+        pbsi_id = next(p["id"] for p in mpub["prodi"] if p["singkatan"] == "PBSI")
+
+        cli.request("POST", "/api/admin/users", {
+            "nama_lengkap": "Petugas Akademik FITK",
+            "email": "akademik@fitk.uinjkt.ac.id",
+            "password": "staff123",
+            "role_code": "VERIFIER_AKADEMIK",
+        }, 201)
+        cli.request("POST", "/api/admin/users", {
+            "nama_lengkap": "Kaprodi PGMI",
+            "email": "kaprodi.pgmi@fitk.uinjkt.ac.id",
+            "password": "staff123",
+            "role_code": "VERIFIER_PRODI",
+            "prodi_id": pgmi_id,
+        }, 201)
+        cli.request("POST", "/api/admin/users", {
+            "nama_lengkap": "Kaprodi PBSI",
+            "email": "kaprodi.pbsi@fitk.uinjkt.ac.id",
+            "password": "staff123",
+            "role_code": "VERIFIER_PRODI",
+            "prodi_id": pbsi_id,
+        }, 201)
+
+        cli.request("POST", "/api/admin/custom-masters", {
+            "master_code": "BEASISWA",
+            "master_name": "Master Sumber Beasiswa",
+            "columns": ["Nama Beasiswa", "Penyelenggara"],
+        }, 201)
+        _, mp2 = cli.request("GET", "/api/masters/public", expect_status=200)
+        bm_id = mp2["custom_masters"]["MASTER_BEASISWA"]["id"]
+        cli.request("POST", f"/api/admin/custom-masters/{bm_id}/items", {"data": {"Nama Beasiswa": "Beasiswa Baznas", "Penyelenggara": "BAZNAS RI"}}, 201)
+
+        # Format A: Auto-Approve Custom Letter with Upload + Form Kolom full rules
+        _, parsed = cli.request("POST", "/api/admin/parse-docx", {
+            "name": "template_beasiswa.docx",
+            "base64": make_mini_docx(["Nama Lengkap", "Sumber Beasiswa"]),
+        }, 200)
+        assert "Sumber Beasiswa" in parsed["placeholders"]
+
+        _, lt_auto = cli.request("POST", "/api/admin/letters", {
+            "kode": "SK-UJI",
+            "nama_surat": "Surat Rekomendasi Beasiswa",
+            "kategori": "Kemahasiswaan",
+            "theme_color_hex": "#059669",
+            "requires_validation": False,
+            "folder_besar": "Arsip_Beasiswa",
+            "template_doc_name": parsed["saved_name"],
+            "fields": [
+                {"label": "Email Aktif", "placeholder_key": "Email Aktif", "category": "TEXT", "sub_type": "SHORT_TEXT", "text_case": "LOWER", "input_format": "EMAIL", "is_required": 1},
+                {"label": "Nama Lengkap", "placeholder_key": "Nama Lengkap", "category": "TEXT", "sub_type": "SHORT_TEXT", "text_case": "UPPER", "is_required": 1},
+                {"label": "NIM Mahasiswa", "placeholder_key": "NIM Mahasiswa", "category": "TEXT", "sub_type": "SHORT_TEXT", "is_number_only": 1, "min_digit": 8, "max_digit": 14, "is_required": 1},
+                {"label": "Sumber Beasiswa", "placeholder_key": "Sumber Beasiswa", "category": "TEXT", "sub_type": "DROPDOWN", "options_source": "MASTER", "master_code": "MASTER_BEASISWA", "allow_other": 1, "is_required": 1},
+                {"label": "Upload Proposal", "placeholder_key": "Upload Proposal", "category": "UPLOAD", "allowed_extensions": "pdf", "max_file_size_mb": 1.0, "file_prefix": "PROP", "is_required": 1},
+                {
+                    "label": "Daftar Peserta",
+                    "placeholder_key": "Daftar Peserta",
+                    "category": "COLUMN_GROUP",
+                    "sub_type": "TABLE_GROUP",
+                    "is_required": 1,
+                    "columns": [
+                        {"col_header": "Nama", "sub_type": "SHORT_TEXT", "text_case": "TITLE", "is_required": 1},
+                        {"col_header": "Email", "sub_type": "SHORT_TEXT", "text_case": "LOWER", "input_format": "EMAIL", "is_required": 1},
+                        {"col_header": "HP", "sub_type": "SHORT_TEXT", "is_number_only": 1, "min_digit": 8, "max_digit": 13, "is_required": 1},
+                        {"col_header": "Peran", "sub_type": "DROPDOWN", "options_source": "CUSTOM", "custom_options": ["Ketua", "Sekretaris"], "allow_other": 1, "is_required": 1},
+                    ],
+                },
+            ],
+        }, 201)
+
+        # Format B: Akademik Verification Letter
+        _, lt_akad = cli.request("POST", "/api/admin/letters", {
+            "kode": "SKAK-CUSTOM",
+            "nama_surat": "Surat Keterangan Aktif Kuliah",
+            "kategori": "Akademik",
+            "requires_validation": True,
+            "verifier_type": "AKADEMIK",
+            "fields": [
+                {"label": "Email Aktif", "placeholder_key": "Email Aktif", "category": "TEXT", "sub_type": "SHORT_TEXT", "text_case": "LOWER", "input_format": "EMAIL", "is_required": 1},
+                {"label": "Nama Lengkap", "placeholder_key": "Nama Lengkap", "category": "TEXT", "sub_type": "SHORT_TEXT", "text_case": "UPPER", "is_required": 1},
+                {"label": "NIM Mahasiswa", "placeholder_key": "NIM Mahasiswa", "category": "TEXT", "sub_type": "SHORT_TEXT", "is_number_only": 1, "min_digit": 7, "max_digit": 14, "is_required": 1},
+                {"label": "Program Studi", "placeholder_key": "Program Studi", "category": "TEXT", "sub_type": "DROPDOWN", "options_source": "MASTER", "master_code": "MASTER_PRODI", "is_required": 1},
+                {"label": "Bukti UKT", "placeholder_key": "Bukti UKT", "category": "UPLOAD", "allowed_extensions": "png,pdf", "max_file_size_mb": 2.0, "file_prefix": "UKT", "is_required": 1},
+            ],
+        }, 201)
+
+        # Format C: Prodi Verification Letter with Dynamic Kaprodi Signer
+        _, lt_prodi = cli.request("POST", "/api/admin/letters", {
+            "kode": "SB-CUSTOM",
+            "nama_surat": "Surat Bimbingan Prodi",
+            "kategori": "Program Studi",
+            "requires_validation": True,
+            "verifier_type": "PRODI",
+            "pejabat_kode": "KAPRODI",
+            "fields": [
+                {"label": "Email Aktif", "placeholder_key": "Email Aktif", "category": "TEXT", "sub_type": "SHORT_TEXT", "text_case": "LOWER", "input_format": "EMAIL", "is_required": 1},
+                {"label": "Nama Lengkap", "placeholder_key": "Nama Lengkap", "category": "TEXT", "sub_type": "SHORT_TEXT", "text_case": "UPPER", "is_required": 1},
+                {"label": "NIM Mahasiswa", "placeholder_key": "NIM Mahasiswa", "category": "TEXT", "sub_type": "SHORT_TEXT", "is_number_only": 1, "is_required": 1},
+                {"label": "Program Studi", "placeholder_key": "Program Studi", "category": "TEXT", "sub_type": "DROPDOWN", "options_source": "MASTER", "master_code": "MASTER_PRODI", "is_required": 1},
+                {"label": "Judul Skripsi", "placeholder_key": "Judul Skripsi", "category": "TEXT", "sub_type": "LONG_TEXT", "text_case": "UPPER", "is_required": 1},
+            ],
+        }, 201)
+        results["passed"].append("superadmin_custom_database_and_dynamic_letter_creation")
+
+        # 5. Test Auto-Approve + Full Column Rules + Subfolder + PDF
+        cli.login("siti.rahma@mhs.uinjkt.ac.id", "passwordBaru456")
+        mini_pdf_b64 = "data:application/pdf;base64," + base64.b64encode(b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n").decode("ascii")
+        # Invalid email inside custom table column must fail 400
+        cli.request("POST", "/api/submissions", {
+            "letter_id": lt_auto["id"],
+            "payload": {"Email Aktif": "siti.rahma@mhs.uinjkt.ac.id", "Nama Lengkap": "siti rahmawati", "NIM Mahasiswa": "11220183000099", "Sumber Beasiswa": "Beasiswa Baznas"},
+            "table_rows": {"Daftar Peserta": [{"Nama": "budi", "Email": "invalid-email", "HP": "0812345678", "Peran": "Ketua"}]},
+            "files": {"Upload Proposal": {"name": "prop.pdf", "base64": mini_pdf_b64}},
+        }, 400)
+
+        _, sub_auto = cli.request("POST", "/api/submissions", {
+            "letter_id": lt_auto["id"],
+            "payload": {
+                "Email Aktif": "siti.rahma@mhs.uinjkt.ac.id",
+                "Nama Lengkap": "siti rahmawati",
+                "NIM Mahasiswa": "11220183000099",
+                "Sumber Beasiswa": "__OTHER__",
+                "Sumber Beasiswa__other": "Beasiswa Pemda Tangsel",
+            },
+            "table_rows": {
+                "Daftar Peserta": [{"Nama": "budi santoso", "Email": "Budi@UIN.ac.id", "HP": "081234567890", "Peran": "__OTHER__", "Peran__other": "Bendahara"}]
+            },
+            "files": {"Upload Proposal": {"name": "prop.pdf", "base64": mini_pdf_b64}},
+        }, 201)
+        assert sub_auto["status_surat"] == "Surat Terbit" and sub_auto["nomor_induk"] == 228
+        _, view_auto = cli.request("GET", f"/api/public/surat?no={urllib.parse.quote(sub_auto['nomor_ajuan'])}", expect_status=200)
+        assert view_auto["surat"]["tables"]["Daftar Peserta"][0]["Nama"] == "Budi Santoso"
+        assert view_auto["surat"]["tables"]["Daftar Peserta"][0]["Email"] == "budi@uin.ac.id"
+        assert view_auto["surat"]["tables"]["Daftar Peserta"][0]["Peran"] == "Bendahara"
+        results["passed"].append("auto_approve_and_custom_table_column_rules")
+
+        # 6. Test Akademik Verification & Upload Move
+        png_1px_b64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+        _, sub_akad = cli.request("POST", "/api/submissions", {
+            "letter_id": lt_akad["id"],
+            "payload": {"Email Aktif": "siti.rahma@mhs.uinjkt.ac.id", "Nama Lengkap": "siti rahmawati", "NIM Mahasiswa": "11220183000099", "Program Studi": "PENDIDIKAN GURU MADRASAH IBTIDAIYAH (PGMI)"},
+            "files": {"Bukti UKT": {"name": "ukt.png", "base64": png_1px_b64}},
+        }, 201)
+        cli.login("akademik@fitk.uinjkt.ac.id", "staff123")
+        _, dec_akad = cli.request("POST", "/api/verifier/decide", {"nomor_ajuan": sub_akad["nomor_ajuan"], "decision": "Diterima", "catatan": "OK"}, 200)
+        assert dec_akad["nomor_induk"] == 229
+        akad_files = os.listdir(os.path.join(test_drive, *dec_akad["subfolder_rel_path"].split("/")))
+        assert any(f.endswith(".png") for f in akad_files) and any(f.endswith(".pdf") for f in akad_files)
+        results["passed"].append("akademik_verifier_and_drive_subfolder_move")
+
+        # 7. Test Prodi Scoping + Revisi + Dynamic Kaprodi Signer
+        cli.login("siti.rahma@mhs.uinjkt.ac.id", "passwordBaru456")
+        _, sub_prodi = cli.request("POST", "/api/submissions", {
+            "letter_id": lt_prodi["id"],
+            "payload": {"Email Aktif": "siti.rahma@mhs.uinjkt.ac.id", "Nama Lengkap": "siti rahmawati", "NIM Mahasiswa": "11220183000099", "Program Studi": "PENDIDIKAN GURU MADRASAH IBTIDAIYAH (PGMI)", "Judul Skripsi": "skripsi pertama"},
+            "files": {},
+        }, 201)
+        cli.login("kaprodi.pbsi@fitk.uinjkt.ac.id", "staff123")
+        cli.request("POST", "/api/verifier/decide", {"nomor_ajuan": sub_prodi["nomor_ajuan"], "decision": "Diterima"}, 403)
+
+        cli.login("kaprodi.pgmi@fitk.uinjkt.ac.id", "staff123")
+        cli.request("POST", "/api/verifier/decide", {"nomor_ajuan": sub_prodi["nomor_ajuan"], "decision": "Revisi", "catatan": "Lengkapi judul."}, 200)
+
+        cli.login("siti.rahma@mhs.uinjkt.ac.id", "passwordBaru456")
+        cli.request("POST", f"/api/submissions/{urllib.parse.quote(sub_prodi['nomor_ajuan'])}/revise", {
+            "payload": {"Email Aktif": "siti.rahma@mhs.uinjkt.ac.id", "Nama Lengkap": "siti rahmawati", "NIM Mahasiswa": "11220183000099", "Program Studi": "PENDIDIKAN GURU MADRASAH IBTIDAIYAH (PGMI)", "Judul Skripsi": "skripsi revisi final"},
+            "files": {},
+        }, 200)
+
+        cli.login("kaprodi.pgmi@fitk.uinjkt.ac.id", "staff123")
+        _, dec_prodi = cli.request("POST", "/api/verifier/decide", {"nomor_ajuan": sub_prodi["nomor_ajuan"], "decision": "Diterima"}, 200)
+        assert dec_prodi["nomor_induk"] == 230
+        _, view_prodi = cli.request("GET", f"/api/public/surat?no={urllib.parse.quote(sub_prodi['nomor_ajuan'])}", expect_status=200)
+        assert "Dindin Ridwanudin" in view_prodi["surat"]["signer"]["nama"]
+        results["passed"].append("prodi_scoping_revisi_and_dynamic_kaprodi")
+
+        results["final_nomor_induk"] = 230
+        return results
+
+    finally:
+        if srv is not None:
+            srv.shutdown()
+            srv.server_close()
+        db_init.DB_PATH = orig_db
+        db_init.DRIVE_ROOT = orig_drive
+        server.DB_PATH = orig_db
+        server.DRIVE_ROOT = orig_drive
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    print(json.dumps(run_all_tests(), indent=2, ensure_ascii=False))

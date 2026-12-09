@@ -1,0 +1,2690 @@
+{
+  "master_kaprodi": [
+    {
+      "id": 1,
+      "nama_kaprodi": "Prof. Dr. Sapiudin, M.Ag.",
+      "nip_nrp": "196703282000031001",
+      "tugas_tambahan": "Ketua Program Doktor Pendidikan Agama Islam",
+      "email": "sapiudin@fitk.uinjkt.ac.id",
+      "status": "Aktif"
+    },
+    {
+      "id": 2,
+      "nama_kaprodi": "Dr. Hasyim Asy'ari, M.Pd.",
+      "nip_nrp": "196610091993031004",
+      "tugas_tambahan": "Ketua Program Magister Manajemen Pendidikan  Islam",
+      "email": "hasyim.asyari@fitk.uinjkt.ac.id",
+      "status": "Aktif"
+    },
+    {
+      "id": 3,
+      "nama_kaprodi": "Dr. Erba Rozalina Yulianti, M.Ag.",
+      "nip_nrp": "197207241998032001",
+      "tugas_tambahan": "Ketua Program Magister Pendidikan Agama Islam",
+      "email": "erba.rozalina.yulianti@fitk.uinjkt.ac.id",
+      "status": "Aktif"
+    },
+    {
+      "id": 4,
+      "nama_kaprodi": "Dr. Zainal Muttaqin, M.A.",
+      "nip_nrp": "197210211997031002",
+      "tugas_tambahan": "Ketua Program Magister Pendidikan Bahasa Arab",
+      "email": "zainal.muttaqin@fitk.uinjkt.ac.id",
+      "status": "Aktif"
+    },
+    {
+      "id": 5,
+      "nama_kaprodi": "Dr. Maftuhah, M.A.",
+      "nip_nrp": "197211182005012001",
+      "tugas_tambahan": "Ketua Program Studi Manajemen Pendidikan",
+      "email": "maftuhah@fitk.uinjkt.ac.id",
+      "status": "Aktif"
+    },
+    {
+      "id": 6,
+      "nama_kaprodi": "Mukhshon Nawawi, M.A.",
+      "nip_nrp": "197311131997031001",
+      "tugas_tambahan": "Ketua Program Studi Pendidikan Bahasa Arab",
+      "email": "mukhshon.nawawi@fitk.uinjkt.ac.id",
+      "status": "Aktif"
+    },
+    {
+      "id": 7,
+      "nama_kaprodi": "Dr. Ahmad Bahtiar, M.Hum.",
+      "nip_nrp": "197601182009121002",
+      "tugas_tambahan": "Ketua Program Studi Pendidikan Bahasa dan Sastra Indonesia",
+      "email": "ahmad.bahtiar@fitk.uinjkt.ac.id",
+      "status": "Aktif"
+    },
+    {
+      "id": 8,
+      "nama_kaprodi": "Ummi Kultsum, M.Pd., Ph.D.",
+      "nip_nrp": "197908112009122001",
+      "tugas_tambahan": "Ketua Program Studi Pendidikan Bahasa Inggris",
+      "email": "ummi.kultsum@fitk.uinjkt.ac.id",
+      "status": "Aktif"
+    },
+    {
+      "id": 9,
+      "nama_kaprodi": "Meiry Fadilah Noor, M.Si",
+      "nip_nrp": "198005162007102001",
+      "tugas_tambahan": "Ketua Program Studi Pendidikan Biologi",
+      "email": "meiry.fadilah.noor@fitk.uinjkt.ac.id",
+      "status": "Aktif"
+    },
+    {
+      "id": 10,
+      "nama_kaprodi": "Iwan Permana Suwarna, M.Pd.",
+      "nip_nrp": "197805042009011013",
+      "tugas_tambahan": "Ketua Program Studi Pendidikan Fisika",
+      "email": "iwan.permana.suwarna@fitk.uinjkt.ac.id",
+      "status": "Aktif"
+    },
+    {
+      "id": 11,
+      "nama_kaprodi": "Dr. Dindin Ridwanudin, M.Pd.",
+      "nip_nrp": "197711212011011001",
+      "tugas_tambahan": "Ketua Program Studi Pendidikan Guru Madrasah Ibtidaiyah",
+      "email": "dindin.ridwanudin@fitk.uinjkt.ac.id",
+      "status": "Aktif"
+    },
+    {
+      "id": 12,
+      "nama_kaprodi": "Dr. Muhamad Arif, S.Pd., M.Pd.",
+      "nip_nrp": "197006061997021002",
+      "tugas_tambahan": "Ketua Program Studi Pendidikan Ilmu Pengetahuan Sosial",
+      "email": "muhamad.arif@fitk.uinjkt.ac.id",
+      "status": "Aktif"
+    },
+    {
+      "id": 13,
+      "nama_kaprodi": "Tonih Feronika, M.Pd.",
+      "nip_nrp": "197601072005011007",
+      "tugas_tambahan": "Ketua Program Studi Pendidikan Kimia",
+      "email": "tonih.feronika@fitk.uinjkt.ac.id",
+      "status": "Aktif"
+    },
+    {
+      "id": 14,
+      "nama_kaprodi": "Dr. Gelar Dwirahayu, M.Pd.",
+      "nip_nrp": "197906012006042004",
+      "tugas_tambahan": "Ketua Program Studi Pendidikan Matematika",
+      "email": "gelar.dwirahayu@fitk.uinjkt.ac.id",
+      "status": "Aktif"
+    },
+    {
+      "id": 15,
+      "nama_kaprodi": "Nur Luthfi Rizqa Herianingtyas, M.Pd.",
+      "nip_nrp": "199404012020122019",
+      "tugas_tambahan": "Ketua Program Studi Pendidikan Profesi Guru",
+      "email": "nur.luthfi.rizqa.heriani@fitk.uinjkt.ac.id",
+      "status": "Aktif"
+    },
+    {
+      "id": 16,
+      "nama_kaprodi": "Prof. Dr. Suwendi M.Ag.",
+      "nip_nrp": "197604232006041004",
+      "tugas_tambahan": "Ketua Program Studi Pendidikan Agama Islam",
+      "email": "suwendi.m.ag.@fitk.uinjkt.ac.id",
+      "status": "Aktif"
+    },
+    {
+      "id": 17,
+      "nama_kaprodi": "Dewi Salistina, M.A.",
+      "nip_nrp": "198005242014032001",
+      "tugas_tambahan": "Ketua Program Studi Pendidikan Islam Anak Usia Dini",
+      "email": "dewi.salistina@fitk.uinjkt.ac.id",
+      "status": "Aktif"
+    },
+    {
+      "id": 18,
+      "nama_kaprodi": "Neneng Sunengsih, S.Pd., M.Pd.",
+      "nip_nrp": "197306251999032001",
+      "tugas_tambahan": "Ketua Program Magister Pendidikan Bahasa Inggris",
+      "email": "neneng.sunengsih@fitk.uinjkt.ac.id",
+      "status": "Aktif"
+    }
+  ],
+  "master_prodi": [
+    {
+      "id": 1,
+      "jenjang": "S1",
+      "nama_prodi": "Pendidikan Agama Islam",
+      "singkatan": "PAI",
+      "nama_lengkap_upper": "PENDIDIKAN AGAMA ISLAM (PAI)",
+      "kaprodi_id": 16,
+      "verifier_user_id": null,
+      "status": "Aktif"
+    },
+    {
+      "id": 2,
+      "jenjang": "S1",
+      "nama_prodi": "Pendidikan/Tadris Bahasa Arab",
+      "singkatan": "PBA",
+      "nama_lengkap_upper": "PENDIDIKAN/TADRIS BAHASA ARAB (PBA)",
+      "kaprodi_id": 6,
+      "verifier_user_id": null,
+      "status": "Aktif"
+    },
+    {
+      "id": 3,
+      "jenjang": "S1",
+      "nama_prodi": "Pendidikan/Tadris Bahasa Inggris",
+      "singkatan": "PBI",
+      "nama_lengkap_upper": "PENDIDIKAN/TADRIS BAHASA INGGRIS (PBI)",
+      "kaprodi_id": 8,
+      "verifier_user_id": null,
+      "status": "Aktif"
+    },
+    {
+      "id": 4,
+      "jenjang": "S1",
+      "nama_prodi": "Pendidikan Matematika",
+      "singkatan": "PMAT",
+      "nama_lengkap_upper": "PENDIDIKAN MATEMATIKA (PMAT)",
+      "kaprodi_id": 14,
+      "verifier_user_id": null,
+      "status": "Aktif"
+    },
+    {
+      "id": 5,
+      "jenjang": "S1",
+      "nama_prodi": "Pendidikan/Tadris Biologi",
+      "singkatan": "PBIO",
+      "nama_lengkap_upper": "PENDIDIKAN/TADRIS BIOLOGI (PBIO)",
+      "kaprodi_id": 9,
+      "verifier_user_id": null,
+      "status": "Aktif"
+    },
+    {
+      "id": 6,
+      "jenjang": "S1",
+      "nama_prodi": "Pendidikan/Tadris Kimia",
+      "singkatan": "PKIM",
+      "nama_lengkap_upper": "PENDIDIKAN/TADRIS KIMIA (PKIM)",
+      "kaprodi_id": 13,
+      "verifier_user_id": null,
+      "status": "Aktif"
+    },
+    {
+      "id": 7,
+      "jenjang": "S1",
+      "nama_prodi": "Pendidikan/Tadris Fisika",
+      "singkatan": "PFIS",
+      "nama_lengkap_upper": "PENDIDIKAN/TADRIS FISIKA (PFIS)",
+      "kaprodi_id": 10,
+      "verifier_user_id": null,
+      "status": "Aktif"
+    },
+    {
+      "id": 8,
+      "jenjang": "S1",
+      "nama_prodi": "Manajemen Pendidikan",
+      "singkatan": "MP",
+      "nama_lengkap_upper": "MANAJEMEN PENDIDIKAN (MP)",
+      "kaprodi_id": 5,
+      "verifier_user_id": null,
+      "status": "Aktif"
+    },
+    {
+      "id": 9,
+      "jenjang": "S1",
+      "nama_prodi": "Pendidikan Bahasa dan Sastra Indonesia",
+      "singkatan": "PBSI",
+      "nama_lengkap_upper": "PENDIDIKAN BAHASA DAN SASTRA INDONESIA (PBSI)",
+      "kaprodi_id": 7,
+      "verifier_user_id": null,
+      "status": "Aktif"
+    },
+    {
+      "id": 10,
+      "jenjang": "S1",
+      "nama_prodi": "Pendidikan Ilmu Pengetahuan Sosial",
+      "singkatan": "PIPS",
+      "nama_lengkap_upper": "PENDIDIKAN ILMU PENGETAHUAN SOSIAL (PIPS)",
+      "kaprodi_id": 12,
+      "verifier_user_id": null,
+      "status": "Aktif"
+    },
+    {
+      "id": 11,
+      "jenjang": "S1",
+      "nama_prodi": "Pendidikan Guru Madrasah Ibtidaiyah",
+      "singkatan": "PGMI",
+      "nama_lengkap_upper": "PENDIDIKAN GURU MADRASAH IBTIDAIYAH (PGMI)",
+      "kaprodi_id": 11,
+      "verifier_user_id": null,
+      "status": "Aktif"
+    },
+    {
+      "id": 12,
+      "jenjang": "S1",
+      "nama_prodi": "Pendidikan Islam Anak Usia Dini",
+      "singkatan": "PIAUD",
+      "nama_lengkap_upper": "PENDIDIKAN ISLAM ANAK USIA DINI (PIAUD)",
+      "kaprodi_id": 17,
+      "verifier_user_id": null,
+      "status": "Aktif"
+    },
+    {
+      "id": 13,
+      "jenjang": "S2",
+      "nama_prodi": "Magister Pendidikan Agama Islam",
+      "singkatan": "MPAI",
+      "nama_lengkap_upper": "MAGISTER PENDIDIKAN AGAMA ISLAM (MPAI)",
+      "kaprodi_id": 3,
+      "verifier_user_id": null,
+      "status": "Aktif"
+    },
+    {
+      "id": 14,
+      "jenjang": "S2",
+      "nama_prodi": "Magister Pendidikan Bahasa Arab",
+      "singkatan": "MPBA",
+      "nama_lengkap_upper": "MAGISTER PENDIDIKAN BAHASA ARAB (MPBA)",
+      "kaprodi_id": 4,
+      "verifier_user_id": null,
+      "status": "Aktif"
+    },
+    {
+      "id": 15,
+      "jenjang": "S2",
+      "nama_prodi": "Magister Pendidikan Bahasa Inggris",
+      "singkatan": "MPBI",
+      "nama_lengkap_upper": "MAGISTER PENDIDIKAN BAHASA INGGRIS (MPBI)",
+      "kaprodi_id": 18,
+      "verifier_user_id": null,
+      "status": "Aktif"
+    },
+    {
+      "id": 16,
+      "jenjang": "S2",
+      "nama_prodi": "Magister Manajemen Pendidikan Islam",
+      "singkatan": "MMPI",
+      "nama_lengkap_upper": "MAGISTER MANAJEMEN PENDIDIKAN ISLAM (MMPI)",
+      "kaprodi_id": 2,
+      "verifier_user_id": null,
+      "status": "Aktif"
+    },
+    {
+      "id": 17,
+      "jenjang": "S3",
+      "nama_prodi": "Doktor Pendidikan Agama Islam",
+      "singkatan": "DPAI",
+      "nama_lengkap_upper": "DOKTOR PENDIDIKAN AGAMA ISLAM (DPAI)",
+      "kaprodi_id": 1,
+      "verifier_user_id": null,
+      "status": "Aktif"
+    },
+    {
+      "id": 18,
+      "jenjang": "Profesi",
+      "nama_prodi": "Pendidikan Profesi Guru",
+      "singkatan": "PPG",
+      "nama_lengkap_upper": "PENDIDIKAN PROFESI GURU (PPG)",
+      "kaprodi_id": 15,
+      "verifier_user_id": null,
+      "status": "Aktif"
+    }
+  ],
+  "master_dosen": [
+    {
+      "id": 1,
+      "nama_pegawai": "Dr. Syamsul Aripin, M.A.",
+      "status": "Aktif",
+      "kategori": "PPPK",
+      "jenis_kepegawaian": "PPPK Dosen"
+    },
+    {
+      "id": 2,
+      "nama_pegawai": "Dr. Romlah Abubakar Askar, M.A.",
+      "status": "Aktif",
+      "kategori": "PPPK",
+      "jenis_kepegawaian": "PPPK Dosen"
+    },
+    {
+      "id": 3,
+      "nama_pegawai": "Dr Sita Ratnaningsih, M.Pd",
+      "status": "Aktif",
+      "kategori": "PPPK",
+      "jenis_kepegawaian": "PPPK Dosen"
+    },
+    {
+      "id": 4,
+      "nama_pegawai": "Dr. Yayah Nurmaliyah, MA",
+      "status": "Aktif",
+      "kategori": "Non-PNS",
+      "jenis_kepegawaian": "Non-PNS Dosen"
+    },
+    {
+      "id": 5,
+      "nama_pegawai": "Dr. Erta Mahyudin, M.Pd.I",
+      "status": "Aktif",
+      "kategori": "PPPK",
+      "jenis_kepegawaian": "PPPK Dosen"
+    },
+    {
+      "id": 6,
+      "nama_pegawai": "Dr. Mohammad Siddiq, M.Si., M.Pd",
+      "status": "Aktif",
+      "kategori": "PPPK",
+      "jenis_kepegawaian": "PPPK Dosen"
+    },
+    {
+      "id": 7,
+      "nama_pegawai": "Dr. Siti Nurhasanah, M.Pd.",
+      "status": "Aktif",
+      "kategori": "PPPK",
+      "jenis_kepegawaian": "PPPK Dosen"
+    },
+    {
+      "id": 8,
+      "nama_pegawai": "Dr. Khalilah, M.Pd",
+      "status": "Aktif",
+      "kategori": "PPPK",
+      "jenis_kepegawaian": "PPPK Dosen"
+    },
+    {
+      "id": 9,
+      "nama_pegawai": "Dr. Dedek Kustiawati, M.Pd.",
+      "status": "Aktif",
+      "kategori": "PPPK",
+      "jenis_kepegawaian": "PPPK Dosen"
+    },
+    {
+      "id": 10,
+      "nama_pegawai": "Dr. Ridholloh, M.Pd.I",
+      "status": "Aktif",
+      "kategori": "Non-PNS",
+      "jenis_kepegawaian": "Non-PNS Dosen"
+    },
+    {
+      "id": 11,
+      "nama_pegawai": "Drs Dindin Sobiruddin, M.Kom",
+      "status": "Aktif",
+      "kategori": "Non-PNS",
+      "jenis_kepegawaian": "Non-PNS Dosen"
+    },
+    {
+      "id": 12,
+      "nama_pegawai": "Neneng Nurjanah, M.Hum",
+      "status": "Aktif",
+      "kategori": "Non-PNS",
+      "jenis_kepegawaian": "Non-PNS Dosen"
+    },
+    {
+      "id": 13,
+      "nama_pegawai": "Agus Sufyan, M.App.Ling",
+      "status": "Tugas Belajar",
+      "kategori": "Non-PNS",
+      "jenis_kepegawaian": "Non-PNS Dosen"
+    },
+    {
+      "id": 14,
+      "nama_pegawai": "Desmaliza, M.Si., M.Ed., Ph.D",
+      "status": "Aktif",
+      "kategori": "PPPK",
+      "jenis_kepegawaian": "PPPK Dosen"
+    },
+    {
+      "id": 15,
+      "nama_pegawai": "Dr. Tri Harjawati, S.Pd., M.Si",
+      "status": "Aktif",
+      "kategori": "PPPK",
+      "jenis_kepegawaian": "PPPK Dosen"
+    },
+    {
+      "id": 16,
+      "nama_pegawai": "Dadan Nugraha, M.Pd.,Ph.D",
+      "status": "Aktif",
+      "kategori": "PPPK",
+      "jenis_kepegawaian": "PPPK Dosen"
+    },
+    {
+      "id": 17,
+      "nama_pegawai": "Dr. Ramdani Miftah, M.Pd.",
+      "status": "Aktif",
+      "kategori": "PPPK",
+      "jenis_kepegawaian": "PPPK Dosen"
+    },
+    {
+      "id": 18,
+      "nama_pegawai": "Dr. Neng Sri Nuraeni, M.Pd",
+      "status": "Aktif",
+      "kategori": "PPPK",
+      "jenis_kepegawaian": "PPPK Dosen"
+    },
+    {
+      "id": 19,
+      "nama_pegawai": "Dewi Murniati, M.Si.",
+      "status": "Aktif",
+      "kategori": "PPPK",
+      "jenis_kepegawaian": "PPPK Dosen"
+    },
+    {
+      "id": 20,
+      "nama_pegawai": "Desi Nahartini, M.Ed",
+      "status": "Aktif",
+      "kategori": "PPPK",
+      "jenis_kepegawaian": "PPPK Dosen"
+    },
+    {
+      "id": 21,
+      "nama_pegawai": "Evi Sapinatul Bahriah, , M.Pd",
+      "status": "Aktif",
+      "kategori": "PPPK",
+      "jenis_kepegawaian": "PPPK Dosen"
+    },
+    {
+      "id": 22,
+      "nama_pegawai": "M. Hafiz, S.Pd., M.Pd.",
+      "status": "Aktif",
+      "kategori": "PPPK",
+      "jenis_kepegawaian": "PPPK Dosen"
+    },
+    {
+      "id": 23,
+      "nama_pegawai": "Childa Faiza, M.Pd",
+      "status": "Aktif",
+      "kategori": "PPPK",
+      "jenis_kepegawaian": "PPPK Dosen"
+    },
+    {
+      "id": 24,
+      "nama_pegawai": "Devi Solehat, M.Pd.",
+      "status": "Aktif",
+      "kategori": "PPPK",
+      "jenis_kepegawaian": "PPPK Dosen"
+    },
+    {
+      "id": 25,
+      "nama_pegawai": "Finola Marta Putri, S.Pd., M.Pd",
+      "status": "Aktif",
+      "kategori": "PPPK",
+      "jenis_kepegawaian": "PPPK Dosen"
+    },
+    {
+      "id": 26,
+      "nama_pegawai": "Sisca Nurul Fadila, M.Pd",
+      "status": "Aktif",
+      "kategori": "PPPK",
+      "jenis_kepegawaian": "PPPK Dosen"
+    },
+    {
+      "id": 27,
+      "nama_pegawai": "Waliyadin, M.A",
+      "status": "Aktif",
+      "kategori": "PPPK",
+      "jenis_kepegawaian": "PPPK Dosen"
+    },
+    {
+      "id": 28,
+      "nama_pegawai": "Taufiq Al Farizi, M.PFis",
+      "status": "Aktif",
+      "kategori": "PPPK",
+      "jenis_kepegawaian": "PPPK Dosen"
+    },
+    {
+      "id": 29,
+      "nama_pegawai": "Solihin, M.Pd",
+      "status": "Aktif",
+      "kategori": "PPPK",
+      "jenis_kepegawaian": "PPPK Dosen"
+    },
+    {
+      "id": 30,
+      "nama_pegawai": "Fatkhul Arifin, M.Pd",
+      "status": "Aktif",
+      "kategori": "PPPK",
+      "jenis_kepegawaian": "PPPK Dosen"
+    },
+    {
+      "id": 31,
+      "nama_pegawai": "Buchori Muslim, M.Pd",
+      "status": "Aktif",
+      "kategori": "PPPK",
+      "jenis_kepegawaian": "PPPK Dosen"
+    },
+    {
+      "id": 32,
+      "nama_pegawai": "Dina Rahma Fadlilah, M.Si",
+      "status": "Aktif",
+      "kategori": "PPPK",
+      "jenis_kepegawaian": "PPPK Dosen"
+    },
+    {
+      "id": 33,
+      "nama_pegawai": "Hani Hilyati Ubaidah, M.Ag",
+      "status": "Aktif",
+      "kategori": "PPPK",
+      "jenis_kepegawaian": "PPPK Dosen"
+    },
+    {
+      "id": 34,
+      "nama_pegawai": "Aini Nadhokhotani Herpi, M.Si",
+      "status": "Aktif",
+      "kategori": "Non-PNS",
+      "jenis_kepegawaian": "Non-PNS Dosen"
+    },
+    {
+      "id": 35,
+      "nama_pegawai": "Prof. Dr. Dede Rosyada, M.A.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 36,
+      "nama_pegawai": "Prof. Dr. H. Mahsusi, M.M.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 37,
+      "nama_pegawai": "Prof. Dr. Ulfah Fajarini, M.Si.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 38,
+      "nama_pegawai": "Prof. Dr. Abdul Mu'ti, M.Ed.",
+      "status": "Tugas Di Instansi Lain",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 39,
+      "nama_pegawai": "Prof. Dr. Kadir, M.Pd.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 40,
+      "nama_pegawai": "Prof. Dr. Ratna Sari Dewi, S.Pd., M.Pd.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 41,
+      "nama_pegawai": "Prof. Dr. Fauzan, M.A.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 42,
+      "nama_pegawai": "Prof. Dr. H. Nurochim, M.M.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 43,
+      "nama_pegawai": "Prof. Muhammad Zuhdi, M.Ed., Ph.D.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 44,
+      "nama_pegawai": "Prof. Dr. Sururin, M.Ag.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 45,
+      "nama_pegawai": "Prof. Dr. Zulfiani, S.Si., M.Pd.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 46,
+      "nama_pegawai": "Prof. Dr. Sapiudin, M.Ag.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 47,
+      "nama_pegawai": "Prof. Siti Nurul Azkiyah, M.Sc., Ph.D.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 48,
+      "nama_pegawai": "Prof. Dr. Alek, M.Pd.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 49,
+      "nama_pegawai": "Dr. Fahriany, M.Pd",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 50,
+      "nama_pegawai": "Dr. Ahmad Sofyan, M.Pd.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 51,
+      "nama_pegawai": "Dr. Zaenul Slam, M.Pd.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 52,
+      "nama_pegawai": "Dr. Hasyim Asy'ari, M.Pd.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 53,
+      "nama_pegawai": "Dr. Dimyati, M.Ag.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 54,
+      "nama_pegawai": "Dr. Khalimi, M.Ag.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 55,
+      "nama_pegawai": "Drs. Abdul Haris, M.Ag.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 56,
+      "nama_pegawai": "Dr. Maifalinda Fatra, S.Ag., M.Pd.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 57,
+      "nama_pegawai": "Dr. Abd. Rozak, M.Si.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 58,
+      "nama_pegawai": "Dr. Muhamad Arif, S.Pd., M.Pd.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 59,
+      "nama_pegawai": "Dr. Yudhi Munadi, S.Ag., M.Ag.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 60,
+      "nama_pegawai": "Dr. Tita Khalis Maryati, S.Si., M.Kom.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 61,
+      "nama_pegawai": "Dr. Abdul Mukti, S.Ag. MA",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 62,
+      "nama_pegawai": "Dr. Jejen, M.A.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 63,
+      "nama_pegawai": "Dr. Abdul Muin, M.Pd.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 64,
+      "nama_pegawai": "Dr. Nengsih Juanengsih, M.Pd.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 65,
+      "nama_pegawai": "Dr. Gelar Dwirahayu, M.Pd.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 66,
+      "nama_pegawai": "Dr. Hj. Siti Suryaningsih, M.Si.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 67,
+      "nama_pegawai": "Dr. Yanti Herlanti, M.Pd.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 68,
+      "nama_pegawai": "Dr. Nuryani, S.Pd., M.A.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 69,
+      "nama_pegawai": "Dr. Ambar Sri Lestari, S.E., M.Pd.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 70,
+      "nama_pegawai": "Dr. Syafi'i, M.Ag.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 71,
+      "nama_pegawai": "Prof. Dr. Raswan, M.Pd.I",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 72,
+      "nama_pegawai": "Prof. Dr.Li. Nida Husna HR., M.Pd., MA TESOL",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 73,
+      "nama_pegawai": "Prof. Didin Nuruddin Hidayat, M.A., TESOL., Ph.D.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 74,
+      "nama_pegawai": "Dr. H. Muhbib, M.Ag.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 75,
+      "nama_pegawai": "Dr. Elvi Susanti, M.Pd.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 76,
+      "nama_pegawai": "Dr. Ubaid Ridlo, M.A.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 77,
+      "nama_pegawai": "Dr. Maftuhah, M.A.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 78,
+      "nama_pegawai": "Dr. Wati Susiawati, M.A.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 79,
+      "nama_pegawai": "Dr. Asep Ediana Latip, M.Pd.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 80,
+      "nama_pegawai": "Dr. Jakiatin Nisa, M.Pd.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 81,
+      "nama_pegawai": "Dr. Iin Kandedes, M.A.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 82,
+      "nama_pegawai": "Dra. Zikri Neni Iska, M.Psi.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 83,
+      "nama_pegawai": "Dr. Ainurrafiq, , M.Ag",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 84,
+      "nama_pegawai": "Salamah Agung, M.A., Ph.D.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 85,
+      "nama_pegawai": "Dr. Khairan Muhammad Arif, M.Ed.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 86,
+      "nama_pegawai": "Nanda Saridewi, M.Si.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 87,
+      "nama_pegawai": "Dr. Drs. H. Abdul Rosyid, M.Pd",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 88,
+      "nama_pegawai": "Dr. Rahmatullah, M.Ag.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 89,
+      "nama_pegawai": "Dr. Rasi'in, ,M.A.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 90,
+      "nama_pegawai": "Prof. Maila Dinia Husni Rahiem, M.A., Ph.D.",
+      "status": "Tugas Di Instansi Lain",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 91,
+      "nama_pegawai": "Dr. Akmal Walad Ahkas, M.A.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 92,
+      "nama_pegawai": "Dr. Otong Suhyanto, S.Si., M.Si.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 93,
+      "nama_pegawai": "Dr. Lia Kurniawati, M.Pd.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 94,
+      "nama_pegawai": "Dwi Nanto, M.Si., Ph.D.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 95,
+      "nama_pegawai": "Dr. Hindun, M.Pd.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 96,
+      "nama_pegawai": "Dr. Erba Rozalina Yulianti, M.Ag.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 97,
+      "nama_pegawai": "Dr. Maswani, M.A.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 98,
+      "nama_pegawai": "Dr. Heny Narendrany Hidayati, S.Ag., M.Pd.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 99,
+      "nama_pegawai": "Dr. Nurdelima Waruwu, M.Pd.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 100,
+      "nama_pegawai": "Munasprianto Ramli, M.A., Ph.D",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 101,
+      "nama_pegawai": "Dr. Ahmad Bahtiar, M.Hum.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 102,
+      "nama_pegawai": "Ummi Kultsum, M.Pd., Ph.D.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 103,
+      "nama_pegawai": "Zaharah, M.Ed., Ph.D",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 104,
+      "nama_pegawai": "Dr. Suhardi, M.Ag",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 105,
+      "nama_pegawai": "Dr. Faizah, M.Pd",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 106,
+      "nama_pegawai": "Drs. Muhamad Sukri Situmeang, , M.Pd",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 107,
+      "nama_pegawai": "Fathiah Alatas, M.Si",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 108,
+      "nama_pegawai": "Dr. Takiddin, M.Pd.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 109,
+      "nama_pegawai": "Nur Syamsiyah, M.Pd.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 110,
+      "nama_pegawai": "Rohmat Widiyanto, M.Pd.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 111,
+      "nama_pegawai": "Dr. Ahmad Royani, S.Ag., M.Hum.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 112,
+      "nama_pegawai": "Dr. Firdausi, S.Si., M.Pd.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 113,
+      "nama_pegawai": "Dr. Makyun Subuki, M.Hum.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 114,
+      "nama_pegawai": "Dr. Dona Aji Karunia Putra, M.A.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 115,
+      "nama_pegawai": "Novi Diah Haryanti, M.Hum.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 116,
+      "nama_pegawai": "Bobi Erno Rusadi, M.Pd.I.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 117,
+      "nama_pegawai": "Tri Suryaningsih, M.P.d.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 118,
+      "nama_pegawai": "Kustiwan, S.Ag., M.A., Ph.D",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 119,
+      "nama_pegawai": "Drs. Mu'arif, M.Pd.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 120,
+      "nama_pegawai": "Dr. Zainal Muttaqin, M.A.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 121,
+      "nama_pegawai": "Dra. Mahmudah Fitriyah ZA., M.Pd.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 122,
+      "nama_pegawai": "Tanenji, S.Ag., M.A.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 123,
+      "nama_pegawai": "Dr. Sujiyo Miranto, M.Pd.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 124,
+      "nama_pegawai": "Ismalianing Eviyuliwati, S.Pd., M.Hum",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 125,
+      "nama_pegawai": "Dr. H. M. Mujib Qulyubi, S.Ag., M.H.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 126,
+      "nama_pegawai": "Dr. Zahruddin, Lc., M.Pd.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 127,
+      "nama_pegawai": "Nur Kholis Majid, M.Ag.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 128,
+      "nama_pegawai": "Tonih Feronika, M.Pd.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 129,
+      "nama_pegawai": "Eny Supriyati Rosyidatun, S.Si., M.A.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 130,
+      "nama_pegawai": "Novi Yanthi, S.Si., M.Pd.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 131,
+      "nama_pegawai": "Wahdi, M.Ag.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 132,
+      "nama_pegawai": "Dr. Iwan Purwanto, M.Pd.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 133,
+      "nama_pegawai": "Dr. Burhanudin Milama, M.Pd.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 134,
+      "nama_pegawai": "Toto Edidarmo, M.A.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 135,
+      "nama_pegawai": "Rosida Erowati, M.Hum.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 136,
+      "nama_pegawai": "Cut Dhien Nourwahida, M.A.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 137,
+      "nama_pegawai": "Meiry Fadilah Noor, M.Si",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 138,
+      "nama_pegawai": "Dr. Mochammad Noviadi Nugroho, M.Pd",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 139,
+      "nama_pegawai": "Dr. Dindin Ridwanudin, M.Pd.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 140,
+      "nama_pegawai": "Dr. Lu'luil Maknun, M.Pd.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 141,
+      "nama_pegawai": "Miratul Hayati, M.Pd.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 142,
+      "nama_pegawai": "Ratna Faeruz, M.Pd.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 143,
+      "nama_pegawai": "Viviana Lisma Lestari, M.Pd.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 144,
+      "nama_pegawai": "Drs. Syauki, M.Pd.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 145,
+      "nama_pegawai": "Drs. Rusdi, M.Ag.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 146,
+      "nama_pegawai": "Dr. Abdul Ghofur, S.Ag., M.A.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 147,
+      "nama_pegawai": "Dr. Siti Khadijah, M.A.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 148,
+      "nama_pegawai": "Dr. Aminudin Yakub, M.Ag.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 149,
+      "nama_pegawai": "Siti Uriana Rahmawati, M.Ag.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 150,
+      "nama_pegawai": "Mukhshon Nawawi, M.A.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 151,
+      "nama_pegawai": "Dr. Akhmad Sodiq, M.Ag.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 152,
+      "nama_pegawai": "N. Lalah Alawiyah, , M.A.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 153,
+      "nama_pegawai": "Erina Hertanti, M.Si.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 154,
+      "nama_pegawai": "Neneng Sunengsih, S.Pd., M.Pd.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 155,
+      "nama_pegawai": "Dr. Baiq Hana Susanti, S.PI, M.Sc.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 156,
+      "nama_pegawai": "Dedi Irwandi, M.Si",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 157,
+      "nama_pegawai": "Dr. Suhada, M.A.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 158,
+      "nama_pegawai": "Ahmad Irfan Mufid, S.Ag., M.A.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 159,
+      "nama_pegawai": "Dr. Nasiruddin, M.Ag.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 160,
+      "nama_pegawai": "Dr. Muhamad Syukur, M.A.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 161,
+      "nama_pegawai": "Dr. Muhammad Sholeh Hasan, Lc., M.A.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 162,
+      "nama_pegawai": "Kinkin Suartini, M.Pd.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 163,
+      "nama_pegawai": "Femmy Diwidian, S.Pd., M.Si.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 164,
+      "nama_pegawai": "Dr. Syaripulloh, M.Si.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 165,
+      "nama_pegawai": "Dr. Hesti Kusumaningrum, S.Kom., M.Pd",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 166,
+      "nama_pegawai": "Marhamah Saleh, M.A.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 167,
+      "nama_pegawai": "Gusni Satriawati, S.Ag., M.Pd.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 168,
+      "nama_pegawai": "Dr. Khairunnisa, M.Si.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 169,
+      "nama_pegawai": "Dr. Burhan, S.Pd.I., M.Pd.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 170,
+      "nama_pegawai": "Iwan Permana Suwarna, M.Pd.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 171,
+      "nama_pegawai": "Ai Nurlaela, M.Si.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 172,
+      "nama_pegawai": "Nafia Wafiqni, M.Pd.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 173,
+      "nama_pegawai": "Dr. Eva Musyrifah, M.Si",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 174,
+      "nama_pegawai": "Anissa Windarti, M.Sc.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 175,
+      "nama_pegawai": "Dr. Siti Masyithoh, M.Pd.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 176,
+      "nama_pegawai": "Andri Noor Ardiansyah, M.Si.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 177,
+      "nama_pegawai": "Atik Yuliyani, M.A. TESOL",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 178,
+      "nama_pegawai": "Khamida Siti Nur Atiqoh, M.PMat.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 179,
+      "nama_pegawai": "Syairul Bahar, M.Pd.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 180,
+      "nama_pegawai": "Ahmad Dimyati, M.Pd.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 181,
+      "nama_pegawai": "Didah Nurhamidah, M.Pd",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 182,
+      "nama_pegawai": "Dr. Wahyunengsih, M.Pd.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 183,
+      "nama_pegawai": "Yuke Mardiati, S.Si., M.Si.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 184,
+      "nama_pegawai": "Anis Fuadah Z, M.Pd.I",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 185,
+      "nama_pegawai": "Dr. Lathipah Hasanah, M.Pd",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 186,
+      "nama_pegawai": "Indah Fadhilla, S.S., M.Hum.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 187,
+      "nama_pegawai": "Dra. Faridah, M.Pd",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 188,
+      "nama_pegawai": "Dr. Miftahuddin, M.Ag.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 189,
+      "nama_pegawai": "Zaharil An'asy, S.Ag., M.Hum.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 190,
+      "nama_pegawai": "Dzikri Rahmat Romadhon, M.Pfis.",
+      "status": "Tugas Belajar",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 191,
+      "nama_pegawai": "Yang Yang Merdiyatna, M. Pd.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 192,
+      "nama_pegawai": "Reza Ruhbani Amarulloh., M.Pd",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 193,
+      "nama_pegawai": "Yusran Ilyas, M. Hum",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 194,
+      "nama_pegawai": "Evi Muliyah, M.Si",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 195,
+      "nama_pegawai": "Nur Luthfi Rizqa Herianingtyas, M.Pd.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 196,
+      "nama_pegawai": "Dr. Azkia Muharom Albantani, M.Pd.I",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 197,
+      "nama_pegawai": "Dr. Hana Lestari, M.Pd",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 198,
+      "nama_pegawai": "Dr. Luki Yunita, , M.Pd",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 199,
+      "nama_pegawai": "Dr. Dindin Moh Saepudin, M.Ag.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 200,
+      "nama_pegawai": "Dr. Arif Saefudin, S.Pd., M.Pd.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 201,
+      "nama_pegawai": "Dr. Edi Sugianto, S.Pd.I., M.Pd",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 202,
+      "nama_pegawai": "Teguh Khaerudin, M.App.Ling., Ph.D",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 203,
+      "nama_pegawai": "Hafiz Muhammad Amin, M.A.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 204,
+      "nama_pegawai": "Dewi Salistina, M.A.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 205,
+      "nama_pegawai": "Yenny Rahmawati, M.Ed.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 206,
+      "nama_pegawai": "Dila Fairusi, M.Si",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 207,
+      "nama_pegawai": "Yubaedi Siron, M.Pd.Ph.D.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 208,
+      "nama_pegawai": "Rizqy Nur Sholihat, M.Pd.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 209,
+      "nama_pegawai": "Eva Fadilah, M.Pd.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 210,
+      "nama_pegawai": "Iman Matin, M.Pd.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 211,
+      "nama_pegawai": "Fuji Hernawati Kusumah, M.Si",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 212,
+      "nama_pegawai": "Miessya Wardani, M.Si.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 213,
+      "nama_pegawai": "Fatima El Zahraa, M.Pd.I",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 214,
+      "nama_pegawai": "Afif Faizin, M.Pd.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 215,
+      "nama_pegawai": "Haryanti, S.Pd., M.App.Ling.TESOL",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 216,
+      "nama_pegawai": "Muhamad Fahri, M.Pd.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 217,
+      "nama_pegawai": "Atiqotul Fitriyah, M.Hum",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 218,
+      "nama_pegawai": "Mardiana Zulfa, M.Pd",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 219,
+      "nama_pegawai": "Gallah Akbar Mahardhika, , M.Pd",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 220,
+      "nama_pegawai": "Sulthan Hadist Ismaiedh Cukarso, M.Pd.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 221,
+      "nama_pegawai": "Fitria Silviana, M.Pd",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 222,
+      "nama_pegawai": "Hermawan Setiawan, M.Si",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 223,
+      "nama_pegawai": "Putri Giriyanti, M.Pd.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 224,
+      "nama_pegawai": "Luthfia Ulva Irmita, M.Pd",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    },
+    {
+      "id": 225,
+      "nama_pegawai": "Muhammad Dahlan, S.Ag., M.Hum.",
+      "status": "Aktif",
+      "kategori": "PNS",
+      "jenis_kepegawaian": "PNS Dosen"
+    }
+  ],
+  "master_pejabat": [
+    {
+      "id": 1,
+      "kode": "KABAG_TU",
+      "a_n": "a.n. Dekan",
+      "jabatan": "Kabag TU FITK",
+      "nama_pejabat": "Imam Thobroni, S.E.",
+      "nip": "19730605199803 1 001",
+      "pangkat_gol": "",
+      "ttd_asset": "ttd_kabag_tu.png"
+    },
+    {
+      "id": 2,
+      "kode": "WD1",
+      "a_n": "a.n. Dekan",
+      "jabatan": "Wakil Dekan Bidang Akademik",
+      "nama_pejabat": "Dr. Yanti Herlanti, M.Pd.",
+      "nip": "19710119 200801 2 010",
+      "pangkat_gol": "",
+      "ttd_asset": "ttd_wd1.png"
+    },
+    {
+      "id": 3,
+      "kode": "WD3",
+      "a_n": "a.n. Dekan",
+      "jabatan": "Wakil Dekan Bidang Kemahasiswaan, Alumni dan Kerjasama",
+      "nama_pejabat": "Salamah Agung, M.A., Ph.D.",
+      "nip": "19790624 200604 2 002",
+      "pangkat_gol": "Pembina TK. IV/a",
+      "ttd_asset": "ttd_wd3.png"
+    }
+  ],
+  "custom_masters": [
+    {
+      "id": 1,
+      "master_code": "MASTER_PRODI",
+      "master_name": "Master Program Studi (FITK)",
+      "description": "Daftar 18 Jenjang & Prodi FITK UIN Jakarta",
+      "columns_json": "[\"Jenjang\",\"Program Studi\",\"Singkatan\"]",
+      "is_system": 1,
+      "created_at": "2026-12-09 13:25:19"
+    },
+    {
+      "id": 2,
+      "master_code": "MASTER_KAPRODI",
+      "master_name": "Master Ketua Program Studi",
+      "description": "Daftar Kaprodi & NIP/NRP FITK",
+      "columns_json": "[\"Nama Kaprodi\",\"NIP / NRP\",\"Tugas Tambahan\"]",
+      "is_system": 1,
+      "created_at": "2026-12-09 13:25:19"
+    },
+    {
+      "id": 3,
+      "master_code": "MASTER_DOSEN",
+      "master_name": "Master Dosen FITK",
+      "description": "Daftar 199 Dosen & Pegawai FITK",
+      "columns_json": "[\"Nama Pegawai\",\"Status\",\"Kategori\"]",
+      "is_system": 1,
+      "created_at": "2026-12-09 13:25:19"
+    },
+    {
+      "id": 4,
+      "master_code": "MASTER_WILAYAH",
+      "master_name": "Master Wilayah Indonesia",
+      "description": "83.762 Provinsi, Kab/Kota, Kecamatan, Kelurahan",
+      "columns_json": "[\"Provinsi\",\"Kab/Kota\",\"Kecamatan\",\"Kelurahan\"]",
+      "is_system": 1,
+      "created_at": "2026-12-09 13:25:19"
+    },
+    {
+      "id": 5,
+      "master_code": "MASTER_SEMESTER",
+      "master_name": "Master Semester",
+      "description": "Semester 1 (Satu) s.d. 14 (Empat Belas)",
+      "columns_json": "[\"Semester\"]",
+      "is_system": 0,
+      "created_at": "2026-12-09 13:25:19"
+    },
+    {
+      "id": 6,
+      "master_code": "MASTER_ORGANISASI",
+      "master_name": "Master Organisasi Mahasiswa FITK",
+      "description": "Daftar HMPS, DEMA, SEMA & UKM FITK",
+      "columns_json": "[\"Nama Organisasi\",\"Tingkat\"]",
+      "is_system": 0,
+      "created_at": "2026-12-09 13:25:19"
+    },
+    {
+      "id": 7,
+      "master_code": "MASTER_BIMBINGAN",
+      "master_name": "Master Jenis Bimbingan / Penelitian",
+      "description": "Skripsi, Tesis, Disertasi, Penelitian beserta lampiran",
+      "columns_json": "[\"Jenis\",\"Lampiran Default\"]",
+      "is_system": 0,
+      "created_at": "2026-12-09 13:25:19"
+    },
+    {
+      "id": 8,
+      "master_code": "MASTER_TAHUN_AKADEMIK",
+      "master_name": "Master Tahun Akademik",
+      "description": "Pilihan Tahun Akademik Aktif",
+      "columns_json": "[\"Tahun Akademik\"]",
+      "is_system": 0,
+      "created_at": "2026-12-09 13:25:19"
+    },
+    {
+      "id": 9,
+      "master_code": "MASTER_PREDIKAT",
+      "master_name": "Master Predikat Kelulusan",
+      "description": "Predikat Yudisium Kelulusan",
+      "columns_json": "[\"Predikat\"]",
+      "is_system": 0,
+      "created_at": "2026-12-09 13:25:19"
+    },
+    {
+      "id": 10,
+      "master_code": "MASTER_JABATAN_KELOMPOK",
+      "master_name": "Master Jabatan Kelompok",
+      "description": "Peran anggota dalam surat penelitian kelompok",
+      "columns_json": "[\"Jabatan\"]",
+      "is_system": 0,
+      "created_at": "2026-12-09 13:25:19"
+    }
+  ],
+  "custom_master_items": [
+    {
+      "id": 1,
+      "master_id": 5,
+      "data_json": "{\"Semester\": \"1 (Satu)\"}",
+      "is_active": 1,
+      "sort_order": 1
+    },
+    {
+      "id": 2,
+      "master_id": 5,
+      "data_json": "{\"Semester\": \"2 (Dua)\"}",
+      "is_active": 1,
+      "sort_order": 2
+    },
+    {
+      "id": 3,
+      "master_id": 5,
+      "data_json": "{\"Semester\": \"3 (Tiga)\"}",
+      "is_active": 1,
+      "sort_order": 3
+    },
+    {
+      "id": 4,
+      "master_id": 5,
+      "data_json": "{\"Semester\": \"4 (Empat)\"}",
+      "is_active": 1,
+      "sort_order": 4
+    },
+    {
+      "id": 5,
+      "master_id": 5,
+      "data_json": "{\"Semester\": \"5 (Lima)\"}",
+      "is_active": 1,
+      "sort_order": 5
+    },
+    {
+      "id": 6,
+      "master_id": 5,
+      "data_json": "{\"Semester\": \"6 (Enam)\"}",
+      "is_active": 1,
+      "sort_order": 6
+    },
+    {
+      "id": 7,
+      "master_id": 5,
+      "data_json": "{\"Semester\": \"7 (Tujuh)\"}",
+      "is_active": 1,
+      "sort_order": 7
+    },
+    {
+      "id": 8,
+      "master_id": 5,
+      "data_json": "{\"Semester\": \"8 (Delapan)\"}",
+      "is_active": 1,
+      "sort_order": 8
+    },
+    {
+      "id": 9,
+      "master_id": 5,
+      "data_json": "{\"Semester\": \"9 (Sembilan)\"}",
+      "is_active": 1,
+      "sort_order": 9
+    },
+    {
+      "id": 10,
+      "master_id": 5,
+      "data_json": "{\"Semester\": \"10 (Sepuluh)\"}",
+      "is_active": 1,
+      "sort_order": 10
+    },
+    {
+      "id": 11,
+      "master_id": 5,
+      "data_json": "{\"Semester\": \"11 (Sebelas)\"}",
+      "is_active": 1,
+      "sort_order": 11
+    },
+    {
+      "id": 12,
+      "master_id": 5,
+      "data_json": "{\"Semester\": \"12 (Dua Belas)\"}",
+      "is_active": 1,
+      "sort_order": 12
+    },
+    {
+      "id": 13,
+      "master_id": 5,
+      "data_json": "{\"Semester\": \"13 (Tiga Belas)\"}",
+      "is_active": 1,
+      "sort_order": 13
+    },
+    {
+      "id": 14,
+      "master_id": 5,
+      "data_json": "{\"Semester\": \"14 (Empat Belas)\"}",
+      "is_active": 1,
+      "sort_order": 14
+    },
+    {
+      "id": 15,
+      "master_id": 6,
+      "data_json": "{\"Nama Organisasi\": \"DEMA FITK UIN Jakarta\", \"Tingkat\": \"Fakultas\"}",
+      "is_active": 1,
+      "sort_order": 1
+    },
+    {
+      "id": 16,
+      "master_id": 6,
+      "data_json": "{\"Nama Organisasi\": \"SEMA FITK UIN Jakarta\", \"Tingkat\": \"Fakultas\"}",
+      "is_active": 1,
+      "sort_order": 2
+    },
+    {
+      "id": 17,
+      "master_id": 6,
+      "data_json": "{\"Nama Organisasi\": \"Himpunan Mahasiswa PAI (HMPS PAI)\", \"Tingkat\": \"Prodi\"}",
+      "is_active": 1,
+      "sort_order": 3
+    },
+    {
+      "id": 18,
+      "master_id": 6,
+      "data_json": "{\"Nama Organisasi\": \"Himpunan Mahasiswa PBA (HMPS PBA)\", \"Tingkat\": \"Prodi\"}",
+      "is_active": 1,
+      "sort_order": 4
+    },
+    {
+      "id": 19,
+      "master_id": 6,
+      "data_json": "{\"Nama Organisasi\": \"Himpunan Mahasiswa PBI (HMPS PBI)\", \"Tingkat\": \"Prodi\"}",
+      "is_active": 1,
+      "sort_order": 5
+    },
+    {
+      "id": 20,
+      "master_id": 6,
+      "data_json": "{\"Nama Organisasi\": \"Himpunan Mahasiswa PMAT (HMPS PMAT)\", \"Tingkat\": \"Prodi\"}",
+      "is_active": 1,
+      "sort_order": 6
+    },
+    {
+      "id": 21,
+      "master_id": 6,
+      "data_json": "{\"Nama Organisasi\": \"Himpunan Mahasiswa PBIO (HMPS PBIO)\", \"Tingkat\": \"Prodi\"}",
+      "is_active": 1,
+      "sort_order": 7
+    },
+    {
+      "id": 22,
+      "master_id": 6,
+      "data_json": "{\"Nama Organisasi\": \"Himpunan Mahasiswa PKIM (HMPS PKIM)\", \"Tingkat\": \"Prodi\"}",
+      "is_active": 1,
+      "sort_order": 8
+    },
+    {
+      "id": 23,
+      "master_id": 6,
+      "data_json": "{\"Nama Organisasi\": \"Himpunan Mahasiswa PFIS (HMPS PFIS)\", \"Tingkat\": \"Prodi\"}",
+      "is_active": 1,
+      "sort_order": 9
+    },
+    {
+      "id": 24,
+      "master_id": 6,
+      "data_json": "{\"Nama Organisasi\": \"Himpunan Mahasiswa MP (HMPS MP)\", \"Tingkat\": \"Prodi\"}",
+      "is_active": 1,
+      "sort_order": 10
+    },
+    {
+      "id": 25,
+      "master_id": 6,
+      "data_json": "{\"Nama Organisasi\": \"Himpunan Mahasiswa PBSI (HMPS PBSI)\", \"Tingkat\": \"Prodi\"}",
+      "is_active": 1,
+      "sort_order": 11
+    },
+    {
+      "id": 26,
+      "master_id": 6,
+      "data_json": "{\"Nama Organisasi\": \"Himpunan Mahasiswa PIPS (HMPS PIPS)\", \"Tingkat\": \"Prodi\"}",
+      "is_active": 1,
+      "sort_order": 12
+    },
+    {
+      "id": 27,
+      "master_id": 6,
+      "data_json": "{\"Nama Organisasi\": \"Himpunan Mahasiswa PGMI\", \"Tingkat\": \"Prodi\"}",
+      "is_active": 1,
+      "sort_order": 13
+    },
+    {
+      "id": 28,
+      "master_id": 6,
+      "data_json": "{\"Nama Organisasi\": \"Himpunan Mahasiswa PIAUD (HMPS PIAUD)\", \"Tingkat\": \"Prodi\"}",
+      "is_active": 1,
+      "sort_order": 14
+    },
+    {
+      "id": 29,
+      "master_id": 7,
+      "data_json": "{\"Jenis\": \"Skripsi\", \"Lampiran Default\": \"1 Lembar\"}",
+      "is_active": 1,
+      "sort_order": 1
+    },
+    {
+      "id": 30,
+      "master_id": 7,
+      "data_json": "{\"Jenis\": \"Tesis\", \"Lampiran Default\": \"1 Bendel\"}",
+      "is_active": 1,
+      "sort_order": 2
+    },
+    {
+      "id": 31,
+      "master_id": 7,
+      "data_json": "{\"Jenis\": \"Disertasi\", \"Lampiran Default\": \"1 Bendel\"}",
+      "is_active": 1,
+      "sort_order": 3
+    },
+    {
+      "id": 32,
+      "master_id": 7,
+      "data_json": "{\"Jenis\": \"Penelitian\", \"Lampiran Default\": \"1 Lembar\"}",
+      "is_active": 1,
+      "sort_order": 4
+    },
+    {
+      "id": 33,
+      "master_id": 8,
+      "data_json": "{\"Tahun Akademik\": \"2025/2026\"}",
+      "is_active": 1,
+      "sort_order": 1
+    },
+    {
+      "id": 34,
+      "master_id": 8,
+      "data_json": "{\"Tahun Akademik\": \"2026/2027\"}",
+      "is_active": 1,
+      "sort_order": 2
+    },
+    {
+      "id": 35,
+      "master_id": 8,
+      "data_json": "{\"Tahun Akademik\": \"2027/2028\"}",
+      "is_active": 1,
+      "sort_order": 3
+    },
+    {
+      "id": 36,
+      "master_id": 9,
+      "data_json": "{\"Predikat\": \"Cumlaude\"}",
+      "is_active": 1,
+      "sort_order": 1
+    },
+    {
+      "id": 37,
+      "master_id": 9,
+      "data_json": "{\"Predikat\": \"Sangat Memuaskan\"}",
+      "is_active": 1,
+      "sort_order": 2
+    },
+    {
+      "id": 38,
+      "master_id": 9,
+      "data_json": "{\"Predikat\": \"Memuaskan\"}",
+      "is_active": 1,
+      "sort_order": 3
+    },
+    {
+      "id": 39,
+      "master_id": 10,
+      "data_json": "{\"Jabatan\": \"Ketua Kelompok\"}",
+      "is_active": 1,
+      "sort_order": 1
+    },
+    {
+      "id": 40,
+      "master_id": 10,
+      "data_json": "{\"Jabatan\": \"Anggota Kelompok\"}",
+      "is_active": 1,
+      "sort_order": 2
+    }
+  ],
+  "nomor_induk_surat": [
+    {
+      "id": 1,
+      "nomor_urut": 203,
+      "nomor_surat_resmi": "B-203/F1/KM.01.3/IX/2026",
+      "nomor_ajuan": "SKAK-1606822015-001",
+      "letter_code": "SKAK",
+      "jenis_surat": "Surat Keterangan Aktif Kuliah",
+      "nama_pemohon": "AHMAD NUSRON",
+      "judul_surat": "Surat Keterangan Aktif Kuliah - AHMAD NUSRON",
+      "issued_at": "2026-12-09 13:25:19",
+      "status": "Surat Terbit",
+      "view_url": "",
+      "pdf_rel_path": "",
+      "subfolder_rel_path": ""
+    },
+    {
+      "id": 2,
+      "nomor_urut": 204,
+      "nomor_surat_resmi": "B-204/F1/KM.01.3/IX/2026",
+      "nomor_ajuan": "SKAK-12121212-002",
+      "letter_code": "SKAK",
+      "jenis_surat": "Surat Keterangan Aktif Kuliah",
+      "nama_pemohon": "ALI IMRON",
+      "judul_surat": "Surat Keterangan Aktif Kuliah - ALI IMRON",
+      "issued_at": "2026-12-09 13:25:19",
+      "status": "Surat Terbit",
+      "view_url": "",
+      "pdf_rel_path": "",
+      "subfolder_rel_path": ""
+    },
+    {
+      "id": 3,
+      "nomor_urut": 205,
+      "nomor_surat_resmi": "B-205/F1/KM.01.3/IX/2026",
+      "nomor_ajuan": "SKAK-1778910-005",
+      "letter_code": "SKAK",
+      "jenis_surat": "Surat Keterangan Aktif Kuliah",
+      "nama_pemohon": "JAJANG SURYANA",
+      "judul_surat": "Surat Keterangan Aktif Kuliah - JAJANG SURYANA",
+      "issued_at": "2026-12-09 13:25:19",
+      "status": "Surat Terbit",
+      "view_url": "",
+      "pdf_rel_path": "",
+      "subfolder_rel_path": ""
+    },
+    {
+      "id": 4,
+      "nomor_urut": 206,
+      "nomor_surat_resmi": "B-206/F1/KM.01.3/IX/2026",
+      "nomor_ajuan": "SKAK-09090909-003",
+      "letter_code": "SKAK",
+      "jenis_surat": "Surat Keterangan Aktif Kuliah",
+      "nama_pemohon": "MUHAMMAD ABU BAKAR",
+      "judul_surat": "Surat Keterangan Aktif Kuliah - MUHAMMAD ABU BAKAR",
+      "issued_at": "2026-12-09 13:25:19",
+      "status": "Surat Terbit",
+      "view_url": "",
+      "pdf_rel_path": "",
+      "subfolder_rel_path": ""
+    },
+    {
+      "id": 5,
+      "nomor_urut": 207,
+      "nomor_surat_resmi": "B-207/F1/KM.01.3/IX/2026",
+      "nomor_ajuan": "SKL-1606822015-001",
+      "letter_code": "SKL",
+      "jenis_surat": "Surat Keterangan Lulus Kuliah",
+      "nama_pemohon": "Sulthan Hadist Ismaiedh Cukarso",
+      "judul_surat": "Surat Keterangan Lulus Kuliah - Sulthan Hadist Ismaiedh Cukarso",
+      "issued_at": "2026-12-09 13:25:19",
+      "status": "Surat Terbit",
+      "view_url": "",
+      "pdf_rel_path": "",
+      "subfolder_rel_path": ""
+    },
+    {
+      "id": 6,
+      "nomor_urut": 208,
+      "nomor_surat_resmi": "B-208/F1/KM.01.3/IX/2026",
+      "nomor_ajuan": "SKL-1606822015-002",
+      "letter_code": "SKL",
+      "jenis_surat": "Surat Keterangan Lulus Kuliah",
+      "nama_pemohon": "AHMAD SULTHONI",
+      "judul_surat": "Surat Keterangan Lulus Kuliah - AHMAD SULTHONI",
+      "issued_at": "2026-12-09 13:25:19",
+      "status": "Surat Terbit",
+      "view_url": "",
+      "pdf_rel_path": "",
+      "subfolder_rel_path": ""
+    },
+    {
+      "id": 7,
+      "nomor_urut": 209,
+      "nomor_surat_resmi": "B-209/F1/KM.01.3/IX/2026",
+      "nomor_ajuan": "SKL-21212121-003",
+      "letter_code": "SKL",
+      "jenis_surat": "Surat Keterangan Lulus Kuliah",
+      "nama_pemohon": "AHMAD MAULANA",
+      "judul_surat": "Surat Keterangan Lulus Kuliah - AHMAD MAULANA",
+      "issued_at": "2026-12-09 13:25:19",
+      "status": "Surat Terbit",
+      "view_url": "",
+      "pdf_rel_path": "",
+      "subfolder_rel_path": ""
+    },
+    {
+      "id": 8,
+      "nomor_urut": 210,
+      "nomor_surat_resmi": "B-210/F1/KM.01.3/IX/2026",
+      "nomor_ajuan": "SKAO-1606822015-001",
+      "letter_code": "SKAO",
+      "jenis_surat": "Surat Keterangan Aktif Organisasi Kuliah",
+      "nama_pemohon": "ALI IMRON",
+      "judul_surat": "Surat Keterangan Aktif Organisasi Kuliah - ALI IMRON",
+      "issued_at": "2026-12-09 13:25:19",
+      "status": "Surat Terbit",
+      "view_url": "",
+      "pdf_rel_path": "",
+      "subfolder_rel_path": ""
+    },
+    {
+      "id": 9,
+      "nomor_urut": 211,
+      "nomor_surat_resmi": "B-211/F1/KM.01.3/IX/2026",
+      "nomor_ajuan": "SKAO-1702272-002",
+      "letter_code": "SKAO",
+      "jenis_surat": "Surat Keterangan Aktif Organisasi Kuliah",
+      "nama_pemohon": "AKBAR TANJUNG",
+      "judul_surat": "Surat Keterangan Aktif Organisasi Kuliah - AKBAR TANJUNG",
+      "issued_at": "2026-12-09 13:25:19",
+      "status": "Surat Terbit",
+      "view_url": "",
+      "pdf_rel_path": "",
+      "subfolder_rel_path": ""
+    },
+    {
+      "id": 10,
+      "nomor_urut": 212,
+      "nomor_surat_resmi": "B-212/F1/KM.01.3/IX/2026",
+      "nomor_ajuan": "SKB-123123-001",
+      "letter_code": "SKB",
+      "jenis_surat": "Surat Kelakuan Baik",
+      "nama_pemohon": "TANJUNG SARI",
+      "judul_surat": "Surat Kelakuan Baik - TANJUNG SARI",
+      "issued_at": "2026-12-09 13:25:19",
+      "status": "Surat Terbit",
+      "view_url": "",
+      "pdf_rel_path": "",
+      "subfolder_rel_path": ""
+    },
+    {
+      "id": 11,
+      "nomor_urut": 213,
+      "nomor_surat_resmi": "B-213/F1/KM.01.3/IX/2026",
+      "nomor_ajuan": "SR-1606822015-001",
+      "letter_code": "SR",
+      "jenis_surat": "Surat Rekomendasi",
+      "nama_pemohon": "DILAN MILEA",
+      "judul_surat": "Surat Rekomendasi - DILAN MILEA",
+      "issued_at": "2026-12-09 13:25:19",
+      "status": "Surat Terbit",
+      "view_url": "",
+      "pdf_rel_path": "",
+      "subfolder_rel_path": ""
+    },
+    {
+      "id": 12,
+      "nomor_urut": 214,
+      "nomor_surat_resmi": "B-214/F1/KM.01.3/IX/2026",
+      "nomor_ajuan": "SKT-1606822015-001",
+      "letter_code": "SKT",
+      "jenis_surat": "Surat Keterangan",
+      "nama_pemohon": "JAY IDEZ",
+      "judul_surat": "Surat Keterangan - JAY IDEZ",
+      "issued_at": "2026-12-09 13:25:19",
+      "status": "Surat Terbit",
+      "view_url": "",
+      "pdf_rel_path": "",
+      "subfolder_rel_path": ""
+    },
+    {
+      "id": 13,
+      "nomor_urut": 215,
+      "nomor_surat_resmi": "B-215/F1/KM.01.3/IX/2026",
+      "nomor_ajuan": "SB-1606822015-001",
+      "letter_code": "SB",
+      "jenis_surat": "Surat Bimbingan",
+      "nama_pemohon": "ALI IMRON",
+      "judul_surat": "Surat Bimbingan - ALI IMRON",
+      "issued_at": "2026-12-09 13:25:19",
+      "status": "Surat Terbit",
+      "view_url": "",
+      "pdf_rel_path": "",
+      "subfolder_rel_path": ""
+    },
+    {
+      "id": 14,
+      "nomor_urut": 216,
+      "nomor_surat_resmi": "B-216/F1/KM.01.3/IX/2026",
+      "nomor_ajuan": "SB-1606822015-001",
+      "letter_code": "SB",
+      "jenis_surat": "Surat Bimbingan",
+      "nama_pemohon": "ALI IMRON",
+      "judul_surat": "Surat Bimbingan - ALI IMRON",
+      "issued_at": "2026-12-09 13:25:19",
+      "status": "Surat Terbit",
+      "view_url": "",
+      "pdf_rel_path": "",
+      "subfolder_rel_path": ""
+    },
+    {
+      "id": 15,
+      "nomor_urut": 217,
+      "nomor_surat_resmi": "B-217/F1/KM.01.3/IX/2026",
+      "nomor_ajuan": "SB-1606822015-001",
+      "letter_code": "SB",
+      "jenis_surat": "Surat Bimbingan",
+      "nama_pemohon": "ALI IMRON",
+      "judul_surat": "Surat Bimbingan - ALI IMRON",
+      "issued_at": "2026-12-09 13:25:19",
+      "status": "Surat Terbit",
+      "view_url": "",
+      "pdf_rel_path": "",
+      "subfolder_rel_path": ""
+    },
+    {
+      "id": 16,
+      "nomor_urut": 218,
+      "nomor_surat_resmi": "B-218/F1/KM.01.3/IX/2026",
+      "nomor_ajuan": "SB-1606822015-001",
+      "letter_code": "SB",
+      "jenis_surat": "Surat Bimbingan",
+      "nama_pemohon": "ALI IMRON",
+      "judul_surat": "Surat Bimbingan - ALI IMRON",
+      "issued_at": "2026-12-09 13:25:19",
+      "status": "Surat Terbit",
+      "view_url": "",
+      "pdf_rel_path": "",
+      "subfolder_rel_path": ""
+    },
+    {
+      "id": 17,
+      "nomor_urut": 219,
+      "nomor_surat_resmi": "B-219/F1/KM.01.3/IX/2026",
+      "nomor_ajuan": "SB-1606822015-001",
+      "letter_code": "SB",
+      "jenis_surat": "Surat Bimbingan",
+      "nama_pemohon": "ALI IMRON",
+      "judul_surat": "Surat Bimbingan - ALI IMRON",
+      "issued_at": "2026-12-09 13:25:19",
+      "status": "Surat Terbit",
+      "view_url": "",
+      "pdf_rel_path": "",
+      "subfolder_rel_path": ""
+    },
+    {
+      "id": 18,
+      "nomor_urut": 220,
+      "nomor_surat_resmi": "B-220/F1/KM.01.3/IX/2026",
+      "nomor_ajuan": "SB-1606822015-001",
+      "letter_code": "SB",
+      "jenis_surat": "Surat Bimbingan",
+      "nama_pemohon": "ALI IMRON",
+      "judul_surat": "Surat Bimbingan - ALI IMRON",
+      "issued_at": "2026-12-09 13:25:19",
+      "status": "Surat Terbit",
+      "view_url": "",
+      "pdf_rel_path": "",
+      "subfolder_rel_path": ""
+    },
+    {
+      "id": 19,
+      "nomor_urut": 221,
+      "nomor_surat_resmi": "B-221/F1/KM.01.3/IX/2026",
+      "nomor_ajuan": "SB-123123-002",
+      "letter_code": "SB",
+      "jenis_surat": "Surat Bimbingan",
+      "nama_pemohon": "HADIST TAFSIR",
+      "judul_surat": "Surat Bimbingan - HADIST TAFSIR",
+      "issued_at": "2026-12-09 13:25:19",
+      "status": "Surat Terbit",
+      "view_url": "",
+      "pdf_rel_path": "",
+      "subfolder_rel_path": ""
+    },
+    {
+      "id": 20,
+      "nomor_urut": 222,
+      "nomor_surat_resmi": "B-222/F1/KM.01.3/IX/2026",
+      "nomor_ajuan": "SIP (Individu)-1606822014-001",
+      "letter_code": "SIP-Individu",
+      "jenis_surat": "Surat Izin Penelitian (Individu)",
+      "nama_pemohon": "AHMAD SULTHONI",
+      "judul_surat": "Surat Izin Penelitian (Individu) - AHMAD SULTHONI",
+      "issued_at": "2026-12-09 13:25:19",
+      "status": "Surat Terbit",
+      "view_url": "",
+      "pdf_rel_path": "",
+      "subfolder_rel_path": ""
+    },
+    {
+      "id": 21,
+      "nomor_urut": 223,
+      "nomor_surat_resmi": "B-223/F1/KM.01.3/IX/2026",
+      "nomor_ajuan": "SIP (Individu)-1606822014-002",
+      "letter_code": "SIP-Individu",
+      "jenis_surat": "Surat Izin Penelitian (Individu)",
+      "nama_pemohon": "GALLAH AKBAR",
+      "judul_surat": "Surat Izin Penelitian (Individu) - GALLAH AKBAR",
+      "issued_at": "2026-12-09 13:25:19",
+      "status": "Surat Terbit",
+      "view_url": "",
+      "pdf_rel_path": "",
+      "subfolder_rel_path": ""
+    },
+    {
+      "id": 22,
+      "nomor_urut": 224,
+      "nomor_surat_resmi": "B-224/F1/KM.01.3/IX/2026",
+      "nomor_ajuan": "SKL-123123-003",
+      "letter_code": "SKL",
+      "jenis_surat": "Surat Keterangan Lulus Kuliah",
+      "nama_pemohon": "ALI PASHA",
+      "judul_surat": "Surat Keterangan Lulus Kuliah - ALI PASHA",
+      "issued_at": "2026-12-09 13:25:19",
+      "status": "Surat Terbit",
+      "view_url": "",
+      "pdf_rel_path": "",
+      "subfolder_rel_path": ""
+    },
+    {
+      "id": 23,
+      "nomor_urut": 225,
+      "nomor_surat_resmi": "B-225/F1/KM.01.3/IX/2026",
+      "nomor_ajuan": "SIP (Individu)-1606822014-001",
+      "letter_code": "SIP-Individu",
+      "jenis_surat": "Surat Izin Penelitian (Kelompok)",
+      "nama_pemohon": "AHMAD SULTHONI",
+      "judul_surat": "Surat Izin Penelitian (Kelompok) - AHMAD SULTHONI",
+      "issued_at": "2026-12-09 13:25:19",
+      "status": "Surat Terbit",
+      "view_url": "",
+      "pdf_rel_path": "",
+      "subfolder_rel_path": ""
+    },
+    {
+      "id": 24,
+      "nomor_urut": 226,
+      "nomor_surat_resmi": "B-226/F1/KM.01.3/IX/2026",
+      "nomor_ajuan": "SIP (Kelompok)-1606822015-002",
+      "letter_code": "SIP-Kelompok",
+      "jenis_surat": "Surat Izin Penelitian (Kelompok)",
+      "nama_pemohon": "SULTHAN HADIST ISMAIEDH CUKARSO",
+      "judul_surat": "Surat Izin Penelitian (Kelompok) - SULTHAN HADIST ISMAIEDH CUKARSO",
+      "issued_at": "2026-12-09 13:25:19",
+      "status": "Surat Terbit",
+      "view_url": "",
+      "pdf_rel_path": "",
+      "subfolder_rel_path": ""
+    },
+    {
+      "id": 25,
+      "nomor_urut": 227,
+      "nomor_surat_resmi": "B-227/F1/KM.01.3/IX/2026",
+      "nomor_ajuan": "SIP (Kelompok)-1606822015-003",
+      "letter_code": "SIP-Kelompok",
+      "jenis_surat": "Surat Izin Penelitian (Kelompok)",
+      "nama_pemohon": "SULTHAN HADIST ISMAIEDH CUKARSO",
+      "judul_surat": "Surat Izin Penelitian (Kelompok) - SULTHAN HADIST ISMAIEDH CUKARSO",
+      "issued_at": "2026-12-09 13:25:19",
+      "status": "Surat Terbit",
+      "view_url": "",
+      "pdf_rel_path": "",
+      "subfolder_rel_path": ""
+    }
+  ]
+}

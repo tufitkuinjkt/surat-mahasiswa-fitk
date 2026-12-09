@@ -1,0 +1,371 @@
+/**
+ * Mesin Database Google Sheets & Inisialisasi Struktur Folder Google Drive
+ * Menjalankan setupDatabaseAndDrive() sekali saat deploy pertama kali.
+ */
+
+const SHEET_SCHEMAS = {
+  [SHEETS.ROLES]: [
+    "id", "role_code", "role_name", "description", "permissions_json", "allowed_letter_codes_json", "is_system"
+  ],
+  [SHEETS.USERS]: [
+    "id", "nim_nip", "nama_lengkap", "email", "password_salt", "password_hash", "no_hp", "prodi_id", "role_code", "status", "created_at"
+  ],
+  [SHEETS.SESSIONS]: ["token", "user_id", "expires_at", "created_at"],
+  [SHEETS.RESET_TOKENS]: ["id", "user_id", "token_hash", "raw_token", "expires_at", "used_at", "created_at"],
+  [SHEETS.MASTER_PRODI]: [
+    "id", "jenjang", "nama_prodi", "singkatan", "nama_lengkap_upper", "kaprodi_id", "verifier_user_id", "status"
+  ],
+  [SHEETS.MASTER_KAPRODI]: ["id", "nama_kaprodi", "nip_nrp", "tugas_tambahan", "email", "status"],
+  [SHEETS.MASTER_DOSEN]: ["id", "nama_pegawai", "status", "kategori", "jenis_kepegawaian"],
+  [SHEETS.MASTER_PEJABAT]: ["id", "kode", "a_n", "jabatan", "nama_pejabat", "nip", "pangkat_gol", "ttd_asset"],
+  [SHEETS.MASTER_WILAYAH]: ["id", "id_prov", "nama_prov", "id_kab", "nama_kab", "id_kec", "nama_kec", "id_kel", "nama_kel"],
+  [SHEETS.CUSTOM_MASTERS]: ["id", "master_code", "master_name", "description", "columns_json", "is_system", "created_at"],
+  [SHEETS.CUSTOM_MASTER_ITEMS]: ["id", "master_id", "data_json", "is_active", "sort_order"],
+  [SHEETS.LETTER_TYPES]: [
+    "id", "kode", "nama_surat", "kategori", "deskripsi", "status", "requires_validation", "verifier_type",
+    "nomor_ajuan_pattern", "nomor_surat_pattern", "theme_color_hex", "accent_style", "signature_mode",
+    "pejabat_kode", "layout_type", "template_source_type", "template_link", "template_doc_name",
+    "template_body_json", "folder_besar", "subfolder_pattern", "validity_days",
+    "email_subject_approved", "email_body_approved", "email_subject_revision", "email_body_revision",
+    "email_subject_rejected", "email_body_rejected", "created_at", "updated_at"
+  ],
+  [SHEETS.FORM_FIELDS]: [
+    "id", "letter_id", "order_no", "label", "placeholder_key", "category", "sub_type", "text_case",
+    "is_number_only", "min_digit", "max_digit", "input_format", "is_required", "error_message",
+    "input_placeholder", "options_source", "master_code", "cascade_parent_key", "allow_other",
+    "custom_options_json", "allowed_extensions", "max_file_size_mb", "file_prefix", "prefill_key", "status"
+  ],
+  [SHEETS.FORM_TABLE_COLUMNS]: [
+    "id", "field_id", "letter_id", "order_no", "col_header", "sub_type", "text_case", "is_number_only",
+    "min_digit", "max_digit", "options_source", "master_code", "cascade_parent_col_header",
+    "allow_other", "custom_options_json", "input_format", "is_required"
+  ],
+  [SHEETS.NOMOR_INDUK_SURAT]: [
+    "id", "nomor_urut", "nomor_surat_resmi", "nomor_ajuan", "letter_code", "jenis_surat",
+    "nama_pemohon", "judul_surat", "issued_at", "status", "view_url", "pdf_rel_path", "subfolder_rel_path"
+  ],
+  [SHEETS.SUBMISSIONS]: [
+    "id", "nomor_ajuan", "letter_id", "letter_code", "user_id", "email_pemohon", "nama_pemohon", "nim_pemohon",
+    "prodi_id", "prodi_nama", "jenjang", "verifier_type", "assigned_prodi_id", "status_verifikasi",
+    "status_surat", "catatan", "verified_by", "verified_at", "nomor_induk", "nomor_surat_resmi",
+    "tanggal_surat", "bulan", "tahun", "subfolder_rel_path", "subfolder_drive_id", "pdf_rel_path",
+    "pdf_drive_id", "pdf_drive_url", "qr_sig", "payload_json", "table_rows_json", "files_json",
+    "revision_count", "created_at", "updated_at"
+  ],
+  [SHEETS.EMAIL_OUTBOX]: [
+    "id", "recipient_email", "subject", "body_text", "trigger_type", "related_nomor_ajuan", "status", "sent_at"
+  ],
+  [SHEETS.AUDIT_LOGS]: [
+    "id", "actor_email", "actor_role", "action", "target", "detail", "created_at"
+  ],
+};
+
+// Cache in-memory per HTTP/RPC invocation
+const _SHEET_MEM_CACHE = {};
+
+function getSpreadsheet_() {
+  const props = PropertiesService.getScriptProperties();
+  const ssId = props.getProperty(PROP_KEYS.SPREADSHEET_ID);
+  if (ssId) return SpreadsheetApp.openById(ssId);
+  const active = SpreadsheetApp.getActiveSpreadsheet();
+  if (active) {
+    props.setProperty(PROP_KEYS.SPREADSHEET_ID, active.getId());
+    return active;
+  }
+  throw new Error("Spreadsheet Database belum diinisialisasi. Jalankan setupDatabaseAndDrive() terlebih dahulu.");
+}
+
+function getOrCreateChildFolder_(parent, name) {
+  const it = parent.getFoldersByName(name);
+  if (it.hasNext()) return it.next();
+  return parent.createFolder(name);
+}
+
+function getDriveFolders_() {
+  const props = PropertiesService.getScriptProperties();
+  const rootId = props.getProperty(PROP_KEYS.DRIVE_ROOT_ID);
+  const arsipId = props.getProperty(PROP_KEYS.ARSIP_FOLDER_ID);
+  const stagingId = props.getProperty(PROP_KEYS.STAGING_FOLDER_ID);
+  const sysId = props.getProperty(PROP_KEYS.SYSTEM_FOLDER_ID);
+  if (!rootId || !arsipId || !stagingId || !sysId) {
+    throw new Error("Folder Google Drive belum siap. Jalankan setupDatabaseAndDrive() terlebih dahulu.");
+  }
+  return {
+    root: DriveApp.getFolderById(rootId),
+    arsip: DriveApp.getFolderById(arsipId),
+    staging: DriveApp.getFolderById(stagingId),
+    system: DriveApp.getFolderById(sysId),
+  };
+}
+
+/**
+ * Jalankan fungsi ini SEKALI dari editor Google Apps Script untuk membuat
+ * seluruh Spreadsheet Database + Folder Google Drive + akun Superadmin awal.
+ */
+function setupDatabaseAndDrive() {
+  const props = PropertiesService.getScriptProperties();
+  let ss = null;
+  const existingSsId = props.getProperty(PROP_KEYS.SPREADSHEET_ID);
+  if (existingSsId) {
+    ss = SpreadsheetApp.openById(existingSsId);
+  } else {
+    ss = SpreadsheetApp.getActiveSpreadsheet() || SpreadsheetApp.create("DB_Persuratan_Digital_FITK");
+    props.setProperty(PROP_KEYS.SPREADSHEET_ID, ss.getId());
+  }
+
+  // Create Folder Besar tree inside Google Drive
+  let rootFolder = null;
+  const existingRootId = props.getProperty(PROP_KEYS.DRIVE_ROOT_ID);
+  if (existingRootId) {
+    rootFolder = DriveApp.getFolderById(existingRootId);
+  } else {
+    const folders = DriveApp.getFoldersByName("FITK_Persuratan_Digital_Drive");
+    rootFolder = folders.hasNext() ? folders.next() : DriveApp.createFolder("FITK_Persuratan_Digital_Drive");
+    props.setProperty(PROP_KEYS.DRIVE_ROOT_ID, rootFolder.getId());
+  }
+
+  const arsipFolder = getOrCreateChildFolder_(rootFolder, FOLDER_BESAR_DEFAULT);
+  const stagingFolder = getOrCreateChildFolder_(rootFolder, "_STAGING");
+  const systemFolder = getOrCreateChildFolder_(rootFolder, "_SYSTEM_TEMPLATES");
+
+  props.setProperty(PROP_KEYS.ARSIP_FOLDER_ID, arsipFolder.getId());
+  props.setProperty(PROP_KEYS.STAGING_FOLDER_ID, stagingFolder.getId());
+  props.setProperty(PROP_KEYS.SYSTEM_FOLDER_ID, systemFolder.getId());
+  if (!props.getProperty(PROP_KEYS.QR_SECRET)) {
+    props.setProperty(PROP_KEYS.QR_SECRET, Utilities.getUuid());
+  }
+
+  // Place Spreadsheet inside rootFolder if newly created outside it
+  try {
+    DriveApp.getFileById(ss.getId()).moveTo(rootFolder);
+  } catch (_) {}
+
+  // Ensure all 18 sheets and formatted headers
+  Object.keys(SHEET_SCHEMAS).forEach((name) => {
+    let sh = ss.getSheetByName(name);
+    if (!sh) sh = ss.insertSheet(name);
+    const cols = SHEET_SCHEMAS[name];
+    if (sh.getLastRow() === 0) {
+      sh.getRange(1, 1, 1, cols.length).setValues([cols]);
+      sh.getRange(1, 1, 1, cols.length)
+        .setBackground("#0D949E")
+        .setFontColor("#FFFFFF")
+        .setFontWeight("bold");
+      sh.setFrozenRows(1);
+    }
+  });
+
+  // Remove default empty "Sheet1" if unused
+  const s1 = ss.getSheetByName("Sheet1");
+  if (s1 && ss.getSheets().length > 1 && s1.getLastRow() <= 1) {
+    try {
+      ss.deleteSheet(s1);
+    } catch (_) {}
+  }
+
+  // Seed default Roles, Pejabat, & 1 Superadmin if empty (zero demo users/letters)
+  if (sheetAll_(SHEETS.ROLES).length === 0) {
+    [
+      {
+        id: 1,
+        role_code: "SUPERADMIN",
+        role_name: "Superadmin FITK",
+        description: "Akses penuh seluruh modul admin, verifikator, database, form builder, dan user.",
+        permissions_json: '["all"]',
+        allowed_letter_codes_json: '["*"]',
+        is_system: 1,
+      },
+      {
+        id: 2,
+        role_code: "VERIFIER_AKADEMIK",
+        role_name: "Verifikator Akademik / TU",
+        description: "Memverifikasi ajuan surat tingkat fakultas (Akademik & Kemahasiswaan).",
+        permissions_json: '["verify_akademik","tracking","view_surat"]',
+        allowed_letter_codes_json: '["*"]',
+        is_system: 1,
+      },
+      {
+        id: 3,
+        role_code: "VERIFIER_PRODI",
+        role_name: "Verifikator Prodi (Kaprodi/Admin Prodi)",
+        description: "Memverifikasi ajuan surat tingkat Program Studi sesuai Prodi binaan.",
+        permissions_json: '["verify_prodi","tracking","view_surat"]',
+        allowed_letter_codes_json: '["*"]',
+        is_system: 1,
+      },
+      {
+        id: 4,
+        role_code: "USER",
+        role_name: "Pengguna Umum (Mahasiswa/Civitas)",
+        description: "Mengajukan surat, merevisi ajuan, melacak progres, dan mengunduh PDF.",
+        permissions_json: '["submit_letter","tracking","view_surat"]',
+        allowed_letter_codes_json: '["*"]',
+        is_system: 1,
+      },
+    ].forEach((r) => sheetAppend_(SHEETS.ROLES, r));
+  }
+
+  if (sheetAll_(SHEETS.USERS).length === 0) {
+    const pwd = hashPassword_("admin123");
+    sheetAppend_(SHEETS.USERS, {
+      id: 1,
+      nim_nip: "198801012015031001",
+      nama_lengkap: "Superadmin Tata Usaha FITK",
+      email: "admin@fitk.uinjkt.ac.id",
+      password_salt: pwd.salt,
+      password_hash: pwd.hash,
+      no_hp: "",
+      prodi_id: "",
+      role_code: "SUPERADMIN",
+      status: "ACTIVE",
+      created_at: nowStr_(),
+    });
+  }
+
+  if (sheetAll_(SHEETS.MASTER_PEJABAT).length === 0) {
+    [
+      { id: 1, kode: "KABAG_TU", a_n: "a.n. Dekan", jabatan: "Kabag TU FITK", nama_pejabat: "Imam Thobroni, S.E.", nip: "19730605199803 1 001", pangkat_gol: "", ttd_asset: "ttd_kabag_tu.png" },
+      { id: 2, kode: "WD1", a_n: "a.n. Dekan", jabatan: "Wakil Dekan Bidang Akademik", nama_pejabat: "Dr. Yanti Herlanti, M.Pd.", nip: "19710119 200801 2 010", pangkat_gol: "", ttd_asset: "ttd_wd1.png" },
+      { id: 3, kode: "WD3", a_n: "a.n. Dekan", jabatan: "Wakil Dekan Bidang Kemahasiswaan, Alumni dan Kerjasama", nama_pejabat: "Salamah Agung, M.A., Ph.D.", nip: "19790624 200604 2 002", pangkat_gol: "Pembina TK. IV/a", ttd_asset: "ttd_wd3.png" },
+    ].forEach((p) => sheetAppend_(SHEETS.MASTER_PEJABAT, p));
+  }
+
+  return {
+    spreadsheetId: ss.getId(),
+    spreadsheetUrl: ss.getUrl(),
+    driveRootId: rootFolder.getId(),
+    driveRootUrl: rootFolder.getUrl(),
+    systemFolderId: systemFolder.getId(),
+  };
+}
+
+/**
+ * Mengimpor seluruh Custom Database (Prodi, Kaprodi, Dosen, Custom Masters, & Baseline Nomor Induk)
+ * dari file `custom_database_seed.json` yang diunggah ke folder `_SYSTEM_TEMPLATES` Google Drive.
+ */
+function importCustomDatabaseFromDrive() {
+  const { system } = getDriveFolders_();
+  const files = system.getFilesByName("custom_database_seed.json");
+  if (!files.hasNext()) {
+    throw new Error("File custom_database_seed.json belum ditemukan di folder _SYSTEM_TEMPLATES Google Drive.");
+  }
+  const seed = JSON.parse(files.next().getBlob().getDataAsString("UTF-8"));
+
+  if (seed.master_kaprodi) sheetReplaceAll_(SHEETS.MASTER_KAPRODI, seed.master_kaprodi);
+  if (seed.master_prodi) sheetReplaceAll_(SHEETS.MASTER_PRODI, seed.master_prodi);
+  if (seed.master_dosen) sheetReplaceAll_(SHEETS.MASTER_DOSEN, seed.master_dosen);
+  if (seed.master_pejabat) sheetReplaceAll_(SHEETS.MASTER_PEJABAT, seed.master_pejabat);
+  if (seed.custom_masters) sheetReplaceAll_(SHEETS.CUSTOM_MASTERS, seed.custom_masters);
+  if (seed.custom_master_items) sheetReplaceAll_(SHEETS.CUSTOM_MASTER_ITEMS, seed.custom_master_items);
+  if (seed.nomor_induk_surat) sheetReplaceAll_(SHEETS.NOMOR_INDUK_SURAT, seed.nomor_induk_surat);
+
+  return {
+    status: "imported",
+    prodi: (seed.master_prodi || []).length,
+    kaprodi: (seed.master_kaprodi || []).length,
+    dosen: (seed.master_dosen || []).length,
+    custom_masters: (seed.custom_masters || []).length,
+    nomor_induk: (seed.nomor_induk_surat || []).length,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Generic Sheet ORM Helpers
+// ---------------------------------------------------------------------------
+
+function invalidateSheetCache_(sheetName) {
+  delete _SHEET_MEM_CACHE[sheetName];
+}
+
+function sheetAll_(sheetName) {
+  if (_SHEET_MEM_CACHE[sheetName]) return _SHEET_MEM_CACHE[sheetName];
+  const ss = getSpreadsheet_();
+  const sh = ss.getSheetByName(sheetName);
+  if (!sh) return [];
+  const lastRow = sh.getLastRow();
+  const cols = SHEET_SCHEMAS[sheetName];
+  if (lastRow <= 1) {
+    _SHEET_MEM_CACHE[sheetName] = [];
+    return [];
+  }
+  const vals = sh.getRange(2, 1, lastRow - 1, cols.length).getValues();
+  const rows = vals.map((rowArr, idx) => {
+    const obj = { _rowIndex: idx + 2 };
+    cols.forEach((c, ci) => {
+      obj[c] = rowArr[ci];
+    });
+    return obj;
+  });
+  _SHEET_MEM_CACHE[sheetName] = rows;
+  return rows;
+}
+
+function nextIdFor_(sheetName) {
+  const rows = sheetAll_(sheetName);
+  let maxId = 0;
+  rows.forEach((r) => {
+    const n = Number(r.id || 0);
+    if (n > maxId) maxId = n;
+  });
+  return maxId + 1;
+}
+
+function sheetAppend_(sheetName, obj) {
+  const ss = getSpreadsheet_();
+  const sh = ss.getSheetByName(sheetName);
+  const cols = SHEET_SCHEMAS[sheetName];
+  const payload = { ...obj };
+  if (cols.includes("id") && !payload.id) {
+    payload.id = nextIdFor_(sheetName);
+  }
+  const rowVals = cols.map((c) => (payload[c] !== undefined && payload[c] !== null ? payload[c] : ""));
+  sh.appendRow(rowVals);
+  invalidateSheetCache_(sheetName);
+  return payload;
+}
+
+function sheetReplaceAll_(sheetName, objectsList) {
+  const ss = getSpreadsheet_();
+  const sh = ss.getSheetByName(sheetName);
+  const cols = SHEET_SCHEMAS[sheetName];
+  const lastRow = sh.getLastRow();
+  if (lastRow > 1) {
+    sh.getRange(2, 1, lastRow - 1, cols.length).clearContent();
+  }
+  if (objectsList && objectsList.length > 0) {
+    const matrix = objectsList.map((o) =>
+      cols.map((c) => (o[c] !== undefined && o[c] !== null ? o[c] : ""))
+    );
+    sh.getRange(2, 1, matrix.length, cols.length).setValues(matrix);
+  }
+  invalidateSheetCache_(sheetName);
+}
+
+function sheetUpdateBy_(sheetName, matchCol, matchVal, patchObj) {
+  const ss = getSpreadsheet_();
+  const sh = ss.getSheetByName(sheetName);
+  const cols = SHEET_SCHEMAS[sheetName];
+  const rows = sheetAll_(sheetName);
+  let updated = 0;
+  rows.forEach((r) => {
+    if (String(r[matchCol]) === String(matchVal)) {
+      const merged = { ...r, ...patchObj };
+      const rowVals = cols.map((c) => (merged[c] !== undefined && merged[c] !== null ? merged[c] : ""));
+      sh.getRange(r._rowIndex, 1, 1, cols.length).setValues([rowVals]);
+      updated += 1;
+    }
+  });
+  if (updated > 0) invalidateSheetCache_(sheetName);
+  return updated;
+}
+
+function sheetDeleteBy_(sheetName, matchCol, matchVal) {
+  const ss = getSpreadsheet_();
+  const sh = ss.getSheetByName(sheetName);
+  const rows = sheetAll_(sheetName).filter((r) => String(r[matchCol]) === String(matchVal));
+  // Delete bottom-up so row indices don't shift
+  rows.sort((a, b) => b._rowIndex - a._rowIndex);
+  rows.forEach((r) => sh.deleteRow(r._rowIndex));
+  if (rows.length > 0) invalidateSheetCache_(sheetName);
+  return rows.length;
+}
