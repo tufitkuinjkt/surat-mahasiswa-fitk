@@ -1,0 +1,10 @@
+{
+  "name": "surat-mahasiswa-fitk",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "dev": "npm --prefix local_app/frontend run dev",
+    "build": "npm install --prefix local_app/frontend && npm --prefix local_app/frontend run build && node -e \"const fs=require('fs');fs.rmSync('dist',{recursive:true,force:true});fs.cpSync('local_app/frontend/dist','dist',{recursive:true});\"",
+    "preview": "npm --prefix local_app/frontend run preview"
+  }
+}

@@ -1,5 +1,6 @@
 # Dependencies & Build Caches
 node_modules/
+dist/
 __pycache__/
 *.py[cod]
 *.log
