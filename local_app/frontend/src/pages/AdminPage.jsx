@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import {
   Database,
+  DatabaseBackup,
   FileSliders,
   FolderKanban,
   Menu,
@@ -14,6 +15,7 @@ import AdminRolesUsersTab from "../components/admin/AdminRolesUsersTab";
 import AdminCustomDbTab from "../components/admin/AdminCustomDbTab";
 import AdminCustomFormTab from "../components/admin/AdminCustomFormTab";
 import AdminSettingsTab from "../components/admin/AdminSettingsTab";
+import AdminBackupTab from "../components/admin/AdminBackupTab";
 import VerifierPage from "./VerifierPage";
 import { FadeUp } from "../components/ui/Motion";
 
@@ -24,6 +26,7 @@ const MENU_ITEMS = [
   { key: "custom_db", label: "Custom Database", icon: Database },
   { key: "custom_form", label: "Custom Form & Surat", icon: FileSliders },
   { key: "settings", label: "Pengaturan Sistem", icon: Settings },
+  { key: "backup_restore", label: "Backup & Restore", icon: DatabaseBackup },
 ];
 
 export default function AdminPage() {
@@ -118,6 +121,7 @@ export default function AdminPage() {
             {activeTab === "custom_db" && <AdminCustomDbTab />}
             {activeTab === "custom_form" && <AdminCustomFormTab />}
             {activeTab === "settings" && <AdminSettingsTab />}
+            {activeTab === "backup_restore" && <AdminBackupTab />}
           </FadeUp>
         </div>
       </div>

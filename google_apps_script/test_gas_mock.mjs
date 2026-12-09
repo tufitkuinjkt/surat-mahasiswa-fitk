@@ -38,6 +38,9 @@ function makeFolderWrapper(fid) {
       mockDriveFolders.set(nf, { id: nf, name, parentId: fid });
       return makeFolderWrapper(nf);
     },
+    setTrashed: () => {
+      mockDriveFolders.delete(fid);
+    },
     getFilesByName: (name) => {
       const list = [...mockDriveFiles.values()].filter((f) => f.folderId === fid && f.name === name);
       let i = 0;
@@ -74,6 +77,9 @@ function makeFileWrapper(fileId) {
       mockDriveFiles.get(fileId).folderId = folderWrap.getId();
     },
     setSharing: () => {},
+    setTrashed: () => {
+      mockDriveFiles.delete(fileId);
+    },
   };
 }
 
@@ -380,6 +386,25 @@ assert.ok(subResetRes.nomor_surat_resmi.startsWith("B-001/"));
 
 assert.ok(callApi("GET", "/api/bootstrap").letters.length === 1);
 assert.ok(sentEmails.length >= 4);
+
+// 7. Backup, Reset to Default (wipe Drive files & transactions while preserving Masters & Custom DB), & Restore
+const bkpRes = callApi("GET", "/api/admin/backup", {}, admTok);
+assert.ok(bkpRes.backup_meta && bkpRes.data.submissions.length >= 2);
+
+assert.ok(callApi("POST", "/api/admin/reset-default", { confirm_text: "NO" }, admTok).error);
+const rstRes = callApi("POST", "/api/admin/reset-default", { confirm_text: "RESET", delete_letters: true }, admTok);
+assert.ok(rstRes.deleted_files_count >= 1);
+assert.equal(rstRes.preserved.master_prodi, 18);
+assert.ok(rstRes.preserved.custom_masters >= 10);
+
+const afterResetStats = callApi("GET", "/api/admin/stats", {}, admTok);
+assert.equal(afterResetStats.total_submissions, 0);
+assert.equal(afterResetStats.total_letters, 0);
+assert.equal(afterResetStats.total_users, 1);
+
+const restoreRes = callApi("POST", "/api/admin/restore", { backup: bkpRes }, admTok);
+assert.ok(restoreRes.restored.submissions >= 2);
+assert.equal(callApi("GET", "/api/admin/stats", {}, admTok).total_letters, 1);
 
 console.log(JSON.stringify({
   gas_mock_status: "ALL_PASSED",

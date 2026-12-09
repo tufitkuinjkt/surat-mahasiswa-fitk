@@ -1235,6 +1235,34 @@ class PersuratanHandler(BaseHTTPRequestHandler):
                     self._send_json(200, {"logs": logs})
                     return
 
+                if path == "/api/admin/backup":
+                    tables_export = [
+                        "app_settings", "roles", "users",
+                        "master_prodi", "master_kaprodi", "master_dosen", "master_pejabat",
+                        "custom_masters", "custom_master_items",
+                        "letter_types", "form_fields", "form_table_columns",
+                        "nomor_induk_surat", "submissions", "email_outbox", "audit_logs",
+                    ]
+                    data_out = {}
+                    counts = {}
+                    for tbl in tables_export:
+                        rows_t = [dict(r) for r in conn.execute(f"SELECT * FROM {tbl}")]
+                        data_out[tbl] = rows_t
+                        counts[tbl] = len(rows_t)
+                    log_audit(conn, u["email"], u["role_code"], "EXPORT_BACKUP", "FULL_JSON", f"Tables={len(tables_export)}")
+                    conn.commit()
+                    self._send_json(200, {
+                        "backup_meta": {
+                            "app": "Persuratan Digital FITK UIN Jakarta",
+                            "version": "2.0",
+                            "exported_at": now_str(),
+                            "exported_by": u["email"],
+                            "counts": counts,
+                        },
+                        "data": data_out,
+                    })
+                    return
+
             self._send_json(404, {"error": f"Endpoint {path} tidak ditemukan."})
         finally:
             conn.close()
@@ -2128,6 +2156,141 @@ class PersuratanHandler(BaseHTTPRequestHandler):
                     log_audit(conn, u["email"], u["role_code"], "DELETE_LETTER_TYPE", str(lid), "Deleted")
                     conn.commit()
                     self._send_json(200, {"message": "Format surat berhasil dihapus."})
+                    return
+
+                if path == "/api/admin/restore" and method == "POST":
+                    pkg = body.get("backup") if isinstance(body.get("backup"), dict) else body
+                    data_in = pkg.get("data") if isinstance(pkg.get("data"), dict) else pkg
+                    if not isinstance(data_in, dict) or not any(
+                        k in data_in for k in ("users", "custom_masters", "letter_types", "master_prodi")
+                    ):
+                        self._send_json(400, {"error": "Format file JSON backup tidak valid."})
+                        return
+
+                    restore_order = [
+                        "app_settings", "roles", "master_kaprodi", "master_prodi", "master_dosen", "master_pejabat",
+                        "custom_masters", "custom_master_items", "users",
+                        "letter_types", "form_fields", "form_table_columns",
+                        "nomor_induk_surat", "submissions", "email_outbox", "audit_logs",
+                    ]
+                    restored_counts = {}
+                    for tbl in restore_order:
+                        if tbl not in data_in or not isinstance(data_in[tbl], list):
+                            continue
+                        cols_info = conn.execute(f"PRAGMA table_info({tbl})").fetchall()
+                        valid_cols = [c["name"] for c in cols_info]
+                        if not valid_cols:
+                            continue
+                        conn.execute(f"DELETE FROM {tbl}")
+                        rows_in = data_in[tbl]
+                        if rows_in:
+                            placeholders = ",".join("?" for _ in valid_cols)
+                            col_sql = ",".join(valid_cols)
+                            sql_ins = f"INSERT INTO {tbl} ({col_sql}) VALUES ({placeholders})"
+                            tuples = [
+                                tuple(r.get(vc) for vc in valid_cols)
+                                for r in rows_in if isinstance(r, dict)
+                            ]
+                            if tuples:
+                                conn.executemany(sql_ins, tuples)
+                        restored_counts[tbl] = len(rows_in)
+
+                    # Ensure active superadmin stays available so current session keeps working
+                    if not conn.execute("SELECT id FROM users WHERE LOWER(email)=LOWER(?)", (u["email"],)).fetchone():
+                        conn.execute(
+                            """INSERT INTO users (id, nim_nip, nama_lengkap, email, password_salt, password_hash, no_hp, prodi_id, role_code, status, created_at)
+                               VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+                            (
+                                u["id"], u["nim_nip"], u["nama_lengkap"], u["email"],
+                                u["password_salt"], u["password_hash"], u["no_hp"],
+                                u["prodi_id"], "SUPERADMIN", "ACTIVE", u["created_at"],
+                            ),
+                        )
+                    log_audit(conn, u["email"], u["role_code"], "RESTORE_BACKUP", "FULL_JSON", json.dumps(restored_counts))
+                    conn.commit()
+                    self._send_json(200, {
+                        "message": "Backup berhasil dipulihkan ke database!",
+                        "restored": restored_counts,
+                    })
+                    return
+
+                if path == "/api/admin/reset-default" and method == "POST":
+                    if str(body.get("confirm_text", "")).strip().upper() != "RESET":
+                        self._send_json(400, {"error": "Ketik kata RESET pada kolom konfirmasi untuk melanjutkan."})
+                        return
+                    delete_letters = bool(body.get("delete_letters", True))
+
+                    # 1. Remove uploaded & generated files in DRIVE_ROOT (preserve system folders)
+                    deleted_files = 0
+                    keep_sys = {"_SYSTEM_TEMPLATES"}
+                    if os.path.isdir(win_safe_path(DRIVE_ROOT)):
+                        for entry in os.listdir(win_safe_path(DRIVE_ROOT)):
+                            epath = os.path.join(DRIVE_ROOT, entry)
+                            if entry in keep_sys:
+                                continue
+                            if entry in ("_STAGING", "_TEMPLATES"):
+                                if entry == "_TEMPLATES" and not delete_letters:
+                                    continue
+                                if os.path.isdir(win_safe_path(epath)):
+                                    for sub_e in os.listdir(win_safe_path(epath)):
+                                        sp = os.path.join(epath, sub_e)
+                                        if os.path.isdir(win_safe_path(sp)):
+                                            for _, _, fls in os.walk(win_safe_path(sp)):
+                                                deleted_files += len(fls)
+                                            shutil.rmtree(win_safe_path(sp), ignore_errors=True)
+                                        else:
+                                            deleted_files += 1
+                                            try:
+                                                os.remove(win_safe_path(sp))
+                                            except Exception:
+                                                pass
+                                continue
+                            # Letter archives (Arsip_Surat & any custom Folder Besar)
+                            if os.path.isdir(win_safe_path(epath)):
+                                for _, _, fls in os.walk(win_safe_path(epath)):
+                                    deleted_files += len(fls)
+                                shutil.rmtree(win_safe_path(epath), ignore_errors=True)
+                            else:
+                                deleted_files += 1
+                                try:
+                                    os.remove(win_safe_path(epath))
+                                except Exception:
+                                    pass
+                    os.makedirs(win_safe_path(os.path.join(DRIVE_ROOT, FOLDER_BESAR_DEFAULT)), exist_ok=True)
+                    os.makedirs(win_safe_path(os.path.join(DRIVE_ROOT, "_STAGING")), exist_ok=True)
+
+                    # 2. Clear transactional, uploaded, generated, & non-superadmin user tables
+                    #    KEEP Master-Master (prodi, kaprodi, dosen, pejabat, wilayah) & Custom Database (custom_masters, custom_master_items)!
+                    conn.execute("DELETE FROM submissions")
+                    conn.execute("DELETE FROM nomor_induk_surat")
+                    conn.execute("DELETE FROM email_outbox")
+                    conn.execute("DELETE FROM password_reset_tokens")
+                    auth_hdr = self.headers.get("Authorization", "")
+                    cur_tok = auth_hdr[7:].strip() if auth_hdr.startswith("Bearer ") else ""
+                    conn.execute("DELETE FROM sessions WHERE token != ?", (cur_tok,))
+                    conn.execute("DELETE FROM users WHERE role_code != 'SUPERADMIN'")
+                    if delete_letters:
+                        conn.execute("DELETE FROM form_table_columns")
+                        conn.execute("DELETE FROM form_fields")
+                        conn.execute("DELETE FROM letter_types")
+                    conn.execute("DELETE FROM audit_logs")
+                    set_setting(conn, "nomor_induk_last", "0")
+                    set_setting(conn, "nomor_surat_digits", "0")
+                    log_audit(conn, u["email"], u["role_code"], "RESET_TO_DEFAULT", "SYSTEM", f"deleted_files={deleted_files}, delete_letters={delete_letters}")
+                    conn.commit()
+
+                    self._send_json(200, {
+                        "message": "Sistem berhasil di-reset ke kondisi default. Seluruh data pengajuan, berkas upload, PDF terbit, dan akun non-superadmin telah dihapus; Master Data & Custom Database tetap aman.",
+                        "deleted_files_count": deleted_files,
+                        "preserved": {
+                            "master_prodi": conn.execute("SELECT COUNT(*) FROM master_prodi").fetchone()[0],
+                            "master_kaprodi": conn.execute("SELECT COUNT(*) FROM master_kaprodi").fetchone()[0],
+                            "master_dosen": conn.execute("SELECT COUNT(*) FROM master_dosen").fetchone()[0],
+                            "master_pejabat": conn.execute("SELECT COUNT(*) FROM master_pejabat").fetchone()[0],
+                            "custom_masters": conn.execute("SELECT COUNT(*) FROM custom_masters").fetchone()[0],
+                            "custom_master_items": conn.execute("SELECT COUNT(*) FROM custom_master_items").fetchone()[0],
+                        },
+                    })
                     return
 
             self._send_json(404, {"error": f"Endpoint {method} {path} tidak ditemukan."})

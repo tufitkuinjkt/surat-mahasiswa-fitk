@@ -410,13 +410,16 @@ function sheetAll_(sheetName) {
     return [];
   }
   const vals = sh.getRange(2, 1, lastRow - 1, cols.length).getValues();
-  const rows = vals.map((rowArr, idx) => {
-    const obj = { _rowIndex: idx + 2 };
-    cols.forEach((c, ci) => {
-      obj[c] = rowArr[ci];
-    });
-    return obj;
-  });
+  const rows = vals
+    .map((rowArr, idx) => {
+      if (!rowArr.some((v) => v !== "" && v !== null && v !== undefined)) return null;
+      const obj = { _rowIndex: idx + 2 };
+      cols.forEach((c, ci) => {
+        obj[c] = rowArr[ci];
+      });
+      return obj;
+    })
+    .filter(Boolean);
   _SHEET_MEM_CACHE[sheetName] = rows;
   return rows;
 }

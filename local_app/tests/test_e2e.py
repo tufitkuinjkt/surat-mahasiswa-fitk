@@ -511,7 +511,32 @@ def run_all_tests() -> dict:
         assert len(boot["prodi"]) == 18 and len(boot["letters"]) == 3
         assert boot["registered_users_count"] >= 4001
 
-        results["passed"].append("4000_student_capacity_dosen_role_and_yearly_reset")
+        # 9. Backup, Reset to Default (wipe files & transactions while preserving Masters & Custom DB), and Restore
+        cli.login("admin@fitk.uinjkt.ac.id", "admin123")
+        _, bkp = cli.request("GET", "/api/admin/backup", expect_status=200)
+        assert "backup_meta" in bkp and len(bkp["data"]["submissions"]) >= 4
+        assert "MASTER_BEASISWA" in [m["master_code"] for m in bkp["data"]["custom_masters"]]
+
+        # Reset must require exact "RESET"
+        cli.request("POST", "/api/admin/reset-default", {"confirm_text": "SALAH"}, 400)
+        _, rst = cli.request("POST", "/api/admin/reset-default", {"confirm_text": "RESET", "delete_letters": True}, 200)
+        assert rst["deleted_files_count"] >= 1
+        assert rst["preserved"]["master_prodi"] == 18
+        assert rst["preserved"]["custom_masters"] >= 11  # includes custom MASTER_BEASISWA!
+
+        _, stats_after_rst = cli.request("GET", "/api/admin/stats", expect_status=200)
+        assert stats_after_rst["total_submissions"] == 0
+        assert stats_after_rst["total_letters"] == 0
+        assert stats_after_rst["total_users"] == 1  # only SUPERADMIN preserved
+
+        # Restore back from JSON backup
+        _, rst_back = cli.request("POST", "/api/admin/restore", {"backup": bkp}, 200)
+        assert rst_back["restored"]["submissions"] >= 4
+        assert rst_back["restored"]["letter_types"] == 3
+        _, stats_restored = cli.request("GET", "/api/admin/stats", expect_status=200)
+        assert stats_restored["total_submissions"] >= 4 and stats_restored["total_letters"] == 3
+
+        results["passed"].append("4000_student_capacity_dosen_role_backup_restore_and_reset_default")
         results["final_nomor_induk"] = 230
         return results
 

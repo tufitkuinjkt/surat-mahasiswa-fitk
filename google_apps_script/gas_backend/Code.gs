@@ -1480,6 +1480,232 @@ function handleApiRequest_(method, path, query, body, token) {
       logAudit_(u.email, u.role_code, "DELETE_LETTER_TYPE", String(lid), "Deleted");
       return { status: 200, data: { message: "Format surat berhasil dihapus." } };
     }
+
+    if (path === "/api/admin/backup" && method === "GET") {
+      const exportSheets = [
+        { key: "app_settings", sheet: SHEETS.APP_SETTINGS },
+        { key: "roles", sheet: SHEETS.ROLES },
+        { key: "users", sheet: SHEETS.USERS },
+        { key: "master_prodi", sheet: SHEETS.MASTER_PRODI },
+        { key: "master_kaprodi", sheet: SHEETS.MASTER_KAPRODI },
+        { key: "master_dosen", sheet: SHEETS.MASTER_DOSEN },
+        { key: "master_pejabat", sheet: SHEETS.MASTER_PEJABAT },
+        { key: "custom_masters", sheet: SHEETS.CUSTOM_MASTERS },
+        { key: "custom_master_items", sheet: SHEETS.CUSTOM_MASTER_ITEMS },
+        { key: "letter_types", sheet: SHEETS.LETTER_TYPES },
+        { key: "form_fields", sheet: SHEETS.FORM_FIELDS },
+        { key: "form_table_columns", sheet: SHEETS.FORM_TABLE_COLUMNS },
+        { key: "nomor_induk_surat", sheet: SHEETS.NOMOR_INDUK_SURAT },
+        { key: "submissions", sheet: SHEETS.SUBMISSIONS },
+        { key: "email_outbox", sheet: SHEETS.EMAIL_OUTBOX },
+        { key: "audit_logs", sheet: SHEETS.AUDIT_LOGS },
+      ];
+      const dataOut = {};
+      const counts = {};
+      exportSheets.forEach((it) => {
+        const cleanRows = sheetAll_(it.sheet).map((r) => {
+          const cp = { ...r };
+          delete cp._rowIndex;
+          return cp;
+        });
+        dataOut[it.key] = cleanRows;
+        counts[it.key] = cleanRows.length;
+      });
+      logAudit_(u.email, u.role_code, "EXPORT_BACKUP", "FULL_JSON", `Sheets=${exportSheets.length}`);
+      return {
+        status: 200,
+        data: {
+          backup_meta: {
+            app: "Persuratan Digital FITK UIN Jakarta",
+            version: "2.0",
+            exported_at: nowStr_(),
+            exported_by: u.email,
+            counts,
+          },
+          data: dataOut,
+        },
+      };
+    }
+
+    if (path === "/api/admin/restore" && method === "POST") {
+      const pkg = body.backup && typeof body.backup === "object" ? body.backup : body;
+      const dataIn = pkg.data && typeof pkg.data === "object" ? pkg.data : pkg;
+      if (!dataIn || (!Array.isArray(dataIn.users) && !Array.isArray(dataIn.custom_masters) && !Array.isArray(dataIn.letter_types))) {
+        return { status: 400, data: { error: "Format file JSON backup tidak valid." } };
+      }
+      const restoreMap = [
+        { key: "app_settings", sheet: SHEETS.APP_SETTINGS },
+        { key: "roles", sheet: SHEETS.ROLES },
+        { key: "master_kaprodi", sheet: SHEETS.MASTER_KAPRODI },
+        { key: "master_prodi", sheet: SHEETS.MASTER_PRODI },
+        { key: "master_dosen", sheet: SHEETS.MASTER_DOSEN },
+        { key: "master_pejabat", sheet: SHEETS.MASTER_PEJABAT },
+        { key: "custom_masters", sheet: SHEETS.CUSTOM_MASTERS },
+        { key: "custom_master_items", sheet: SHEETS.CUSTOM_MASTER_ITEMS },
+        { key: "users", sheet: SHEETS.USERS },
+        { key: "letter_types", sheet: SHEETS.LETTER_TYPES },
+        { key: "form_fields", sheet: SHEETS.FORM_FIELDS },
+        { key: "form_table_columns", sheet: SHEETS.FORM_TABLE_COLUMNS },
+        { key: "nomor_induk_surat", sheet: SHEETS.NOMOR_INDUK_SURAT },
+        { key: "submissions", sheet: SHEETS.SUBMISSIONS },
+        { key: "email_outbox", sheet: SHEETS.EMAIL_OUTBOX },
+        { key: "audit_logs", sheet: SHEETS.AUDIT_LOGS },
+      ];
+      const restored = {};
+      restoreMap.forEach((it) => {
+        if (Array.isArray(dataIn[it.key])) {
+          sheetReplaceAll_(it.sheet, dataIn[it.key]);
+          restored[it.key] = dataIn[it.key].length;
+        }
+      });
+      // Ensure active superadmin stays available
+      if (!sheetAll_(SHEETS.USERS).some((x) => String(x.email).toLowerCase() === String(u.email).toLowerCase())) {
+        sheetAppend_(SHEETS.USERS, {
+          id: u.id,
+          nim_nip: u.nim_nip,
+          nama_lengkap: u.nama_lengkap,
+          email: u.email,
+          password_salt: u.password_salt,
+          password_hash: u.password_hash,
+          no_hp: u.no_hp,
+          prodi_id: u.prodi_id || "",
+          role_code: "SUPERADMIN",
+          status: "ACTIVE",
+          created_at: u.created_at || nowStr_(),
+        });
+      }
+      invalidatePublicCaches_();
+      logAudit_(u.email, u.role_code, "RESTORE_BACKUP", "FULL_JSON", JSON.stringify(restored));
+      return { status: 200, data: { message: "Backup berhasil dipulihkan ke Google Sheets!", restored } };
+    }
+
+    if (path === "/api/admin/reset-default" && method === "POST") {
+      if (String(body.confirm_text || "").trim().toUpperCase() !== "RESET") {
+        return { status: 400, data: { error: "Ketik kata RESET pada kolom konfirmasi untuk melanjutkan." } };
+      }
+      const deleteLetters = body.delete_letters !== false;
+
+      // 1. Trash uploaded & generated files in Google Drive (keep Spreadsheet DB & _SYSTEM_TEMPLATES seed files)
+      let deletedFiles = 0;
+      const oldSubs = sheetAll_(SHEETS.SUBMISSIONS);
+      oldSubs.forEach((s) => {
+        if (s.pdf_drive_id) {
+          try {
+            DriveApp.getFileById(s.pdf_drive_id).setTrashed(true);
+            deletedFiles += 1;
+          } catch (_) {}
+        }
+        parseJsonSafe_(s.files_json, []).forEach((fl) => {
+          if (fl && fl.drive_file_id) {
+            try {
+              DriveApp.getFileById(fl.drive_file_id).setTrashed(true);
+              deletedFiles += 1;
+            } catch (_) {}
+          }
+        });
+      });
+
+      const trashFolderContents_ = (folderWrap) => {
+        if (!folderWrap) return;
+        try {
+          const fls = folderWrap.getFiles();
+          while (fls.hasNext()) {
+            try {
+              fls.next().setTrashed(true);
+              deletedFiles += 1;
+            } catch (_) {}
+          }
+          const subFlds = folderWrap.getFolders();
+          while (subFlds.hasNext()) {
+            const sf = subFlds.next();
+            trashFolderContents_(sf);
+            try {
+              sf.setTrashed(true);
+            } catch (_) {}
+          }
+        } catch (_) {}
+      };
+
+      try {
+        const { root, arsip, staging, system } = getDriveFolders_();
+        trashFolderContents_(staging);
+        trashFolderContents_(arsip);
+        const sysId = system.getId();
+        const arsipId = arsip.getId();
+        const stgId = staging.getId();
+        const ssId = getSpreadsheet_().getId();
+        const rootFlds = root.getFolders();
+        while (rootFlds.hasNext()) {
+          const rf = rootFlds.next();
+          const rid = rf.getId();
+          if (rid !== sysId && rid !== arsipId && rid !== stgId) {
+            trashFolderContents_(rf);
+            try {
+              rf.setTrashed(true);
+            } catch (_) {}
+          }
+        }
+        const rootFiles = root.getFiles();
+        while (rootFiles.hasNext()) {
+          const rfFile = rootFiles.next();
+          if (rfFile.getId() !== ssId) {
+            try {
+              rfFile.setTrashed(true);
+              deletedFiles += 1;
+            } catch (_) {}
+          }
+        }
+        if (deleteLetters) {
+          const sysFiles = system.getFiles();
+          while (sysFiles.hasNext()) {
+            const sf = sysFiles.next();
+            if (/\.docx$/i.test(sf.getName())) {
+              try {
+                sf.setTrashed(true);
+                deletedFiles += 1;
+              } catch (_) {}
+            }
+          }
+        }
+      } catch (_) {}
+
+      // 2. Wipe transactional, uploaded, generated, & non-superadmin users
+      //    PRESERVE Master-Master & Custom Database (Prodi, Kaprodi, Dosen, Pejabat, Wilayah, Custom Masters)!
+      sheetReplaceAll_(SHEETS.SUBMISSIONS, []);
+      sheetReplaceAll_(SHEETS.NOMOR_INDUK_SURAT, []);
+      sheetReplaceAll_(SHEETS.EMAIL_OUTBOX, []);
+      sheetReplaceAll_(SHEETS.RESET_TOKENS, []);
+      const keepSessions = sheetAll_(SHEETS.SESSIONS).filter((s) => s.token === token);
+      sheetReplaceAll_(SHEETS.SESSIONS, keepSessions);
+      const keepAdmins = sheetAll_(SHEETS.USERS).filter((x) => x.role_code === "SUPERADMIN");
+      sheetReplaceAll_(SHEETS.USERS, keepAdmins);
+      if (deleteLetters) {
+        sheetReplaceAll_(SHEETS.FORM_TABLE_COLUMNS, []);
+        sheetReplaceAll_(SHEETS.FORM_FIELDS, []);
+        sheetReplaceAll_(SHEETS.LETTER_TYPES, []);
+      }
+      sheetReplaceAll_(SHEETS.AUDIT_LOGS, []);
+      setSetting_("nomor_induk_last", "0");
+      setSetting_("nomor_surat_digits", "0");
+      invalidatePublicCaches_();
+      logAudit_(u.email, u.role_code, "RESET_TO_DEFAULT", "SYSTEM", `deletedFiles=${deletedFiles}, deleteLetters=${deleteLetters}`);
+
+      return {
+        status: 200,
+        data: {
+          message: "Sistem berhasil di-reset ke kondisi default. Seluruh data pengajuan, berkas upload, PDF terbit, dan akun non-superadmin telah dihapus; Master Data & Custom Database tetap aman.",
+          deleted_files_count: deletedFiles,
+          preserved: {
+            master_prodi: sheetAll_(SHEETS.MASTER_PRODI).length,
+            master_kaprodi: sheetAll_(SHEETS.MASTER_KAPRODI).length,
+            master_dosen: sheetAll_(SHEETS.MASTER_DOSEN).length,
+            master_pejabat: sheetAll_(SHEETS.MASTER_PEJABAT).length,
+            custom_masters: sheetAll_(SHEETS.CUSTOM_MASTERS).length,
+            custom_master_items: sheetAll_(SHEETS.CUSTOM_MASTER_ITEMS).length,
+          },
+        },
+      };
+    }
   }
 
   return { status: 404, data: { error: `Endpoint ${method} ${path} tidak ditemukan.` } };
