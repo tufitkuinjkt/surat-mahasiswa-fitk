@@ -42,10 +42,11 @@ NS_S = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 NS_R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 
 
-def hash_password(password: str, salt: Optional[str] = None) -> Tuple[str, str]:
+def hash_password(password: str, salt: Optional[str] = None, fast_bulk: bool = False) -> Tuple[str, str]:
     if not salt:
-        salt = secrets.token_hex(16)
-    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 100_000).hex()
+        salt = ("f$" + secrets.token_hex(14)) if fast_bulk else secrets.token_hex(16)
+    iters = 2_000 if str(salt).startswith("f$") else 100_000
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), iters).hex()
     return salt, digest
 
 
@@ -319,7 +320,7 @@ def create_schema(conn: sqlite3.Connection) -> None:
 
         CREATE TABLE IF NOT EXISTS nomor_induk_surat (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            nomor_urut INTEGER UNIQUE NOT NULL,
+            nomor_urut INTEGER NOT NULL,
             nomor_surat_resmi TEXT NOT NULL,
             nomor_ajuan TEXT NOT NULL,
             letter_code TEXT NOT NULL,
@@ -331,6 +332,12 @@ def create_schema(conn: sqlite3.Connection) -> None:
             view_url TEXT DEFAULT '',
             pdf_rel_path TEXT DEFAULT '',
             subfolder_rel_path TEXT DEFAULT ''
+        );
+
+        CREATE TABLE IF NOT EXISTS app_settings (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL DEFAULT '',
+            updated_at TEXT NOT NULL
         );
 
         CREATE TABLE IF NOT EXISTS submissions (
@@ -388,11 +395,81 @@ def create_schema(conn: sqlite3.Connection) -> None:
             detail TEXT DEFAULT '',
             created_at TEXT NOT NULL
         );
+
+        CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
+        CREATE INDEX IF NOT EXISTS idx_users_nim ON users(nim_nip);
+        CREATE INDEX IF NOT EXISTS idx_users_role_prodi_status ON users(role_code, prodi_id, status);
+        CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+        CREATE INDEX IF NOT EXISTS idx_sub_user ON submissions(user_id);
+        CREATE INDEX IF NOT EXISTS idx_sub_status ON submissions(status_surat, verifier_type, assigned_prodi_id);
+        CREATE INDEX IF NOT EXISTS idx_nomor_induk_urut ON nomor_induk_surat(nomor_urut);
+        CREATE INDEX IF NOT EXISTS idx_nomor_induk_ajuan ON nomor_induk_surat(nomor_ajuan);
         """
     )
     cols_ftc = {r[1] for r in conn.execute("PRAGMA table_info(form_table_columns)").fetchall()}
     if cols_ftc and "input_format" not in cols_ftc:
         conn.execute("ALTER TABLE form_table_columns ADD COLUMN input_format TEXT DEFAULT 'PLAIN'")
+
+    # Migrate nomor_induk_surat away from strict UNIQUE(nomor_urut) so yearly resets work cleanly
+    nis_sql_row = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='nomor_induk_surat'").fetchone()
+    if nis_sql_row and "UNIQUE" in str(nis_sql_row[0]).upper():
+        conn.executescript(
+            """
+            ALTER TABLE nomor_induk_surat RENAME TO nomor_induk_surat_old;
+            CREATE TABLE nomor_induk_surat (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                nomor_urut INTEGER NOT NULL,
+                nomor_surat_resmi TEXT NOT NULL,
+                nomor_ajuan TEXT NOT NULL,
+                letter_code TEXT NOT NULL,
+                jenis_surat TEXT NOT NULL,
+                nama_pemohon TEXT NOT NULL,
+                judul_surat TEXT NOT NULL,
+                issued_at TEXT NOT NULL,
+                status TEXT DEFAULT 'Surat Terbit',
+                view_url TEXT DEFAULT '',
+                pdf_rel_path TEXT DEFAULT '',
+                subfolder_rel_path TEXT DEFAULT ''
+            );
+            INSERT INTO nomor_induk_surat (
+                id, nomor_urut, nomor_surat_resmi, nomor_ajuan, letter_code, jenis_surat,
+                nama_pemohon, judul_surat, issued_at, status, view_url, pdf_rel_path, subfolder_rel_path
+            )
+            SELECT id, nomor_urut, nomor_surat_resmi, nomor_ajuan, letter_code, jenis_surat,
+                   nama_pemohon, judul_surat, issued_at, status, view_url, pdf_rel_path, subfolder_rel_path
+            FROM nomor_induk_surat_old;
+            DROP TABLE nomor_induk_surat_old;
+            CREATE INDEX IF NOT EXISTS idx_nomor_induk_urut ON nomor_induk_surat(nomor_urut);
+            CREATE INDEX IF NOT EXISTS idx_nomor_induk_ajuan ON nomor_induk_surat(nomor_ajuan);
+            """
+        )
+
+    ensure_runtime_defaults(conn)
+
+
+def ensure_runtime_defaults(conn: sqlite3.Connection) -> None:
+    now = _now_str()
+    conn.execute(
+        "INSERT OR IGNORE INTO roles (role_code, role_name, description, permissions_json, allowed_letter_codes_json, is_system) VALUES (?,?,?,?,?,1)",
+        (
+            "DOSEN",
+            "Dosen / Verifikator",
+            "Dosen FITK yang berperan sebagai Verifikator pengajuan surat sesuai Prodi binaan atau Fakultas.",
+            '["verify_akademik","verify_prodi","tracking","view_surat"]',
+            '["*"]',
+        ),
+    )
+    conn.execute(
+        "INSERT OR IGNORE INTO app_settings (key, value, updated_at) VALUES (?,?,?)",
+        ("portal_base_url", "https://surat-mahasiswa-fitk.pages.dev", now),
+    )
+    has_last = conn.execute("SELECT value FROM app_settings WHERE key='nomor_induk_last'").fetchone()
+    if not has_last:
+        row_max = conn.execute("SELECT COALESCE(MAX(nomor_urut), 227) FROM nomor_induk_surat").fetchone()
+        conn.execute(
+            "INSERT INTO app_settings (key, value, updated_at) VALUES (?,?,?)",
+            ("nomor_induk_last", str(int(row_max[0])), now),
+        )
 
 
 def _now_str() -> str:
@@ -435,6 +512,8 @@ def seed_all(force_reset: bool = False) -> Dict[str, Any]:
     cur = conn.cursor()
     existing_users = cur.execute("SELECT COUNT(*) FROM users").fetchone()[0]
     if existing_users > 0 and not force_reset:
+        ensure_runtime_defaults(conn)
+        conn.commit()
         stats = {
             "status": "already_seeded",
             "users": existing_users,
@@ -451,8 +530,9 @@ def seed_all(force_reset: bool = False) -> Dict[str, Any]:
     # 1. Seed Roles
     roles_data = [
         ("SUPERADMIN", "Superadmin FITK", "Akses penuh seluruh modul admin, verifikator, database, form builder, dan user.", '["all"]', '["*"]', 1),
-        ("VERIFIER_AKADEMIK", "Verifikator Akademik / TU", "Memverifikasi ajuan surat tingkat fakultas (Akademik & Kemahasiswaan).", '["verify_akademik","tracking","view_surat"]', '["SKAK","SKL","SKAO","SKB","SR","SKT"]', 1),
-        ("VERIFIER_PRODI", "Verifikator Prodi (Kaprodi/Admin Prodi)", "Memverifikasi ajuan surat tingkat Program Studi sesuai Prodi binaan.", '["verify_prodi","tracking","view_surat"]', '["SB","SIP-Individu","SIP-Kelompok"]', 1),
+        ("VERIFIER_AKADEMIK", "Verifikator Akademik / TU", "Memverifikasi ajuan surat tingkat fakultas & verifikasi pendaftar mahasiswa baru.", '["verify_akademik","verify_users","tracking","view_surat"]', '["*"]', 1),
+        ("VERIFIER_PRODI", "Verifikator Prodi (Kaprodi/Admin Prodi)", "Memverifikasi ajuan surat tingkat Program Studi sesuai Prodi binaan.", '["verify_prodi","tracking","view_surat"]', '["*"]', 1),
+        ("DOSEN", "Dosen / Verifikator", "Dosen FITK yang berperan sebagai Verifikator pengajuan surat sesuai Prodi binaan atau Fakultas.", '["verify_akademik","verify_prodi","tracking","view_surat"]', '["*"]', 1),
         ("USER", "Pengguna Umum (Mahasiswa/Civitas)", "Mengajukan surat, merevisi ajuan, melacak progres, dan mengunduh PDF.", '["submit_letter","tracking","view_surat"]', '["*"]', 1),
     ]
     cur.executemany(
@@ -682,6 +762,7 @@ def seed_all(force_reset: bool = False) -> Dict[str, Any]:
             "INSERT OR IGNORE INTO nomor_induk_surat (nomor_urut, nomor_surat_resmi, nomor_ajuan, letter_code, jenis_surat, nama_pemohon, judul_surat, issued_at, status) VALUES (?,?,?,?,?,?,?,?,?)",
             [(n["nomor_urut"], n["nomor_surat_resmi"], n["nomor_ajuan"], n["letter_code"], n["jenis_surat"], n["nama_pemohon"], n["judul_surat"], n["issued_at"], n["status"]) for n in sb.get("nomor_induk_surat", [])],
         )
+    ensure_runtime_defaults(conn)
     if cur.execute("SELECT COUNT(*) FROM master_wilayah").fetchone()[0] == 0 and os.path.exists(wil_json):
         with open(wil_json, "r", encoding="utf-8") as wf:
             wt = json.load(wf)

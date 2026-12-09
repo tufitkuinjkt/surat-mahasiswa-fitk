@@ -1,5 +1,13 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { apiRequest, getAuthToken, setAuthToken } from "../lib/api";
+import {
+  apiRequest,
+  getAuthToken,
+  getBootstrapCached,
+  invalidateBootstrapCache,
+  setAuthToken,
+  setBootstrapCached,
+  subscribeApiLoading,
+} from "../lib/api";
 
 const AppContext = createContext(null);
 
@@ -26,7 +34,8 @@ export function AppProvider({ children }) {
   });
   const [outboxCount, setOutboxCount] = useState(0);
   const [route, setRoute] = useState(parseUrlRoute);
-  const [booting, setBooting] = useState(true);
+  const [booting, setBooting] = useState(() => !getBootstrapCached()?.data);
+  const [apiBusy, setApiBusy] = useState(false);
   const [toasts, setToasts] = useState([]);
 
   // Modals managed globally so Hero/Catalog/History can trigger cleanly
@@ -68,20 +77,20 @@ export function AppProvider({ children }) {
 
   const refreshOutboxCount = useCallback(async () => {
     try {
-      const data = await apiRequest("/api/email-outbox");
+      const data = await apiRequest("/api/email-outbox", { silent: true });
       setOutboxCount((data.emails || []).length);
     } catch (_) {
       // Ignore transient errors
     }
   }, []);
 
-  const refreshPublicData = useCallback(async () => {
-    const [mData, lData] = await Promise.all([
-      apiRequest("/api/masters/public"),
-      apiRequest("/api/letters"),
-    ]);
-    setMasters(mData);
-    setLetters(lData.letters || []);
+  const refreshPublicData = useCallback(async (forceFresh = false) => {
+    if (forceFresh) invalidateBootstrapCache();
+    const boot = await apiRequest("/api/bootstrap", { silent: !forceFresh && Boolean(getBootstrapCached()?.data) });
+    const { letters: bootLetters = [], settings: _settings, ...mRest } = boot || {};
+    setMasters(mRest);
+    setLetters(bootLetters);
+    setBootstrapCached(boot);
   }, []);
 
   const refreshAuth = useCallback(async () => {
@@ -108,14 +117,28 @@ export function AppProvider({ children }) {
   }, []);
 
   useEffect(() => {
+    const unsub = subscribeApiLoading((busy) => setApiBusy(busy));
+    return unsub;
+  }, []);
+
+  useEffect(() => {
+    const cached = getBootstrapCached();
+    if (cached?.data) {
+      const { letters: cLetters = [], settings: _s, ...cMasters } = cached.data;
+      setMasters(cMasters);
+      setLetters(cLetters);
+      setBooting(false);
+    }
     (async () => {
       try {
-        await Promise.all([refreshPublicData(), refreshAuth(), refreshOutboxCount()]);
+        await Promise.all([refreshPublicData(false), refreshAuth()]);
+      } catch (_) {
+        // Keep cached view if background revalidate has transient error
       } finally {
         setBooting(false);
       }
     })();
-  }, [refreshPublicData, refreshAuth, refreshOutboxCount]);
+  }, [refreshPublicData, refreshAuth]);
 
   const logout = useCallback(async () => {
     try {
@@ -155,6 +178,7 @@ export function AppProvider({ children }) {
         masters,
         setMasters,
         outboxCount,
+        apiBusy,
         refreshOutboxCount,
         refreshPublicData,
         refreshAuth,

@@ -177,21 +177,21 @@ export default function VerifyDetailModal({ submission, onClose, onDone }) {
           <div className="flex flex-wrap gap-2.5">
             <Button
               variant="success"
-              disabled={saving}
+              loading={saving}
               onClick={() => handleDecide("Diterima")}
             >
               <Check className="w-4 h-4" /> Terima &amp; Terbitkan Surat + Kirim Email
             </Button>
             <Button
               variant="warning"
-              disabled={saving}
+              loading={saving}
               onClick={() => handleDecide("Revisi")}
             >
               <RotateCcw className="w-4 h-4" /> Minta Revisi + Kirim Email
             </Button>
             <Button
               variant="danger"
-              disabled={saving}
+              loading={saving}
               onClick={() => handleDecide("Ditolak")}
             >
               <X className="w-4 h-4" /> Tolak + Kirim Email

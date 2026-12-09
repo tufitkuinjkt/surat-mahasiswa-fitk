@@ -453,12 +453,19 @@ function finalizeAndPublishLetter_(subId, letter, baseUrl, verifiedByEmail) {
     const filesList = parseJsonSafe_(sub.files_json, []);
     const dtInfo = formatIndoDate_();
 
-    // Global LockService Numbering
+    // Global LockService Numbering with explicit yearly counter
     let nextUrut = Number(sub.nomor_induk || 0);
     if (!nextUrut) {
-      const allInduk = sheetAll_(SHEETS.NOMOR_INDUK_SURAT);
-      const maxExisting = allInduk.reduce((mx, r) => Math.max(mx, Number(r.nomor_urut || 0)), 227);
-      nextUrut = maxExisting + 1;
+      const rawLast = getSetting_("nomor_induk_last", "");
+      let curLast;
+      if (rawLast !== "") {
+        curLast = Number(rawLast);
+      } else {
+        const allInduk = sheetAll_(SHEETS.NOMOR_INDUK_SURAT);
+        curLast = allInduk.reduce((mx, r) => Math.max(mx, Number(r.nomor_urut || 0)), 227);
+      }
+      nextUrut = curLast + 1;
+      setSetting_("nomor_induk_last", String(nextUrut));
     }
 
     const nomorSuratResmi = String(
@@ -525,13 +532,14 @@ function finalizeAndPublishLetter_(subId, letter, baseUrl, verifiedByEmail) {
     const pdfRel = `${subRel}/${pdfFile.getName()}`;
     const pdfUrl = pdfFile.getUrl();
 
-    // Record / Update Nomor Induk Surat
+    // Record / Update Nomor Induk Surat (match by nomor_ajuan for safe yearly resets)
     const existInduk = sheetAll_(SHEETS.NOMOR_INDUK_SURAT).find(
-      (n) => Number(n.nomor_urut) === Number(nextUrut)
+      (n) => String(n.nomor_ajuan) === String(sub.nomor_ajuan)
     );
     const judulSurat = `${letter.nama_surat} - ${sub.nama_pemohon}`;
     if (existInduk) {
       sheetUpdateBy_(SHEETS.NOMOR_INDUK_SURAT, "id", existInduk.id, {
+        nomor_urut: nextUrut,
         nomor_surat_resmi: nomorSuratResmi,
         status: "Surat Terbit",
         view_url: viewUrl,

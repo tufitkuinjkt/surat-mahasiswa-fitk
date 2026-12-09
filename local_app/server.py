@@ -30,6 +30,7 @@ from db_init import (
     DB_PATH,
     DRIVE_ROOT,
     FOLDER_BESAR_DEFAULT,
+    ensure_runtime_defaults,
     hash_password,
     make_qr_sig,
     safe_fs_name,
@@ -54,8 +55,81 @@ INDO_MONTHS = [
 def get_conn() -> sqlite3.Connection:
     conn = sqlite3.connect(DB_PATH, check_same_thread=False)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA synchronous=NORMAL")
+    conn.execute("PRAGMA cache_size=-20000")
     conn.execute("PRAGMA foreign_keys=ON")
     return conn
+
+
+def get_setting(conn: sqlite3.Connection, key: str, default: str = "") -> str:
+    row = conn.execute("SELECT value FROM app_settings WHERE key=?", (key,)).fetchone()
+    if row and row["value"] is not None:
+        return str(row["value"])
+    return default
+
+
+def set_setting(conn: sqlite3.Connection, key: str, value: str) -> None:
+    conn.execute(
+        """INSERT INTO app_settings (key, value, updated_at) VALUES (?,?,?)
+           ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at""",
+        (key, str(value), now_str()),
+    )
+
+
+def get_portal_base_url(conn: sqlite3.Connection, fallback: str = "https://surat-mahasiswa-fitk.pages.dev") -> str:
+    val = get_setting(conn, "portal_base_url", fallback).strip().rstrip("/")
+    return val or fallback
+
+
+def build_masters_public(conn: sqlite3.Connection) -> Dict[str, Any]:
+    prodi = [dict(r) for r in conn.execute("SELECT * FROM master_prodi WHERE status='Aktif' ORDER BY jenjang, nama_prodi")]
+    kaprodi = [dict(r) for r in conn.execute("SELECT * FROM master_kaprodi WHERE status='Aktif' ORDER BY nama_kaprodi")]
+    dosen = [dict(r) for r in conn.execute("SELECT * FROM master_dosen ORDER BY nama_pegawai")]
+    pejabat = [dict(r) for r in conn.execute("SELECT * FROM master_pejabat ORDER BY id")]
+    cm_rows = conn.execute("SELECT * FROM custom_masters ORDER BY id").fetchall()
+    custom_masters = {}
+    for cm in cm_rows:
+        items = [
+            {"id": it["id"], **json.loads(it["data_json"])}
+            for it in conn.execute("SELECT * FROM custom_master_items WHERE master_id=? AND is_active=1 ORDER BY sort_order, id", (cm["id"],))
+        ]
+        custom_masters[cm["master_code"]] = {
+            "id": cm["id"],
+            "code": cm["master_code"],
+            "name": cm["master_name"],
+            "description": cm["description"],
+            "columns": json.loads(cm["columns_json"]),
+            "is_system": bool(cm["is_system"]),
+            "items": items,
+        }
+    reg_users_cnt = conn.execute("SELECT COUNT(*) FROM users WHERE role_code='USER'").fetchone()[0]
+    return {
+        "prodi": prodi,
+        "kaprodi": kaprodi,
+        "dosen": dosen,
+        "pejabat": pejabat,
+        "custom_masters": custom_masters,
+        "registered_users_count": reg_users_cnt,
+    }
+
+
+def build_active_letters(conn: sqlite3.Connection) -> List[Dict[str, Any]]:
+    letters = [dict(r) for r in conn.execute("SELECT * FROM letter_types WHERE status='Aktif' ORDER BY id")]
+    if not letters:
+        return letters
+    all_fields = [dict(f) for f in conn.execute("SELECT * FROM form_fields WHERE status='Aktif' ORDER BY order_no")]
+    all_cols = [dict(c) for c in conn.execute("SELECT * FROM form_table_columns ORDER BY order_no")]
+    cols_by_fid: Dict[int, List[Dict[str, Any]]] = {}
+    for c in all_cols:
+        cols_by_fid.setdefault(c["field_id"], []).append(c)
+    fields_by_lid: Dict[int, List[Dict[str, Any]]] = {}
+    for fl in all_fields:
+        fl["columns"] = cols_by_fid.get(fl["id"], []) if fl["category"] == "COLUMN_GROUP" else []
+        fields_by_lid.setdefault(fl["letter_id"], []).append(fl)
+    for lt in letters:
+        lt["fields"] = fields_by_lid.get(lt["id"], [])
+    return letters
 
 
 def now_str() -> str:
@@ -323,12 +397,18 @@ def finalize_and_publish_letter(
     tgl_surat, bulan_romawi, bulan_2, tahun = format_indo_date()
 
     with NUMBERING_LOCK:
-        # Reuse existing nomor_induk if regenerating, else allocate next sequential integer
+        # Reuse existing nomor_induk if regenerating, else increment explicit yearly counter
         if sub["nomor_induk"]:
             next_urut = int(sub["nomor_induk"])
         else:
-            row_max = conn.execute("SELECT COALESCE(MAX(nomor_urut), 227) FROM nomor_induk_surat").fetchone()
-            next_urut = int(row_max[0]) + 1
+            raw_last = get_setting(conn, "nomor_induk_last", "")
+            if raw_last != "":
+                cur_last = int(raw_last)
+            else:
+                row_max = conn.execute("SELECT COALESCE(MAX(nomor_urut), 227) FROM nomor_induk_surat").fetchone()
+                cur_last = int(row_max[0])
+            next_urut = cur_last + 1
+            set_setting(conn, "nomor_induk_last", str(next_urut))
 
         nomor_surat_resmi = (
             str(letter["nomor_surat_pattern"] or "B-{{NOMOR}}/F1/KM.01.3/{{BULAN_ROMAWI}}/{{TAHUN}}")
@@ -493,11 +573,11 @@ def finalize_and_publish_letter(
 
         # Update Nomor Induk & Submissions
         judul_surat = f"{letter['nama_surat']} - {sub['nama_pemohon']}"
-        existing_induk = conn.execute("SELECT id FROM nomor_induk_surat WHERE nomor_urut=?", (next_urut,)).fetchone()
+        existing_induk = conn.execute("SELECT id FROM nomor_induk_surat WHERE nomor_ajuan=?", (sub["nomor_ajuan"],)).fetchone()
         if existing_induk:
             conn.execute(
-                "UPDATE nomor_induk_surat SET nomor_surat_resmi=?, status='Surat Terbit', view_url=?, pdf_rel_path=?, subfolder_rel_path=? WHERE id=?",
-                (nomor_surat_resmi, view_url, pdf_rel, sub_rel, existing_induk["id"]),
+                "UPDATE nomor_induk_surat SET nomor_urut=?, nomor_surat_resmi=?, status='Surat Terbit', view_url=?, pdf_rel_path=?, subfolder_rel_path=? WHERE id=?",
+                (next_urut, nomor_surat_resmi, view_url, pdf_rel, sub_rel, existing_induk["id"]),
             )
         else:
             conn.execute(
@@ -758,40 +838,20 @@ class PersuratanHandler(BaseHTTPRequestHandler):
                     return
                 role = conn.execute("SELECT * FROM roles WHERE role_code=?", (u["role_code"],)).fetchone()
                 u_dict = {k: u[k] for k in u.keys() if k not in ("password_hash", "password_salt")}
+                u_dict["jenjang"] = u_dict.get("prodi_jenjang") or ""
                 u_dict["role_name"] = role["role_name"] if role else u["role_code"]
                 self._send_json(200, {"user": u_dict})
                 return
 
+            if path == "/api/bootstrap":
+                res_boot = build_masters_public(conn)
+                res_boot["letters"] = build_active_letters(conn)
+                res_boot["settings"] = {"portal_base_url": get_portal_base_url(conn)}
+                self._send_json(200, res_boot)
+                return
+
             if path == "/api/masters/public":
-                prodi = [dict(r) for r in conn.execute("SELECT * FROM master_prodi WHERE status='Aktif' ORDER BY jenjang, nama_prodi")]
-                kaprodi = [dict(r) for r in conn.execute("SELECT * FROM master_kaprodi WHERE status='Aktif' ORDER BY nama_kaprodi")]
-                dosen = [dict(r) for r in conn.execute("SELECT * FROM master_dosen ORDER BY nama_pegawai")]
-                pejabat = [dict(r) for r in conn.execute("SELECT * FROM master_pejabat ORDER BY id")]
-                cm_rows = conn.execute("SELECT * FROM custom_masters ORDER BY id").fetchall()
-                custom_masters = {}
-                for cm in cm_rows:
-                    items = [
-                        {"id": it["id"], **json.loads(it["data_json"])}
-                        for it in conn.execute("SELECT * FROM custom_master_items WHERE master_id=? AND is_active=1 ORDER BY sort_order, id", (cm["id"],))
-                    ]
-                    custom_masters[cm["master_code"]] = {
-                        "id": cm["id"],
-                        "code": cm["master_code"],
-                        "name": cm["master_name"],
-                        "description": cm["description"],
-                        "columns": json.loads(cm["columns_json"]),
-                        "is_system": bool(cm["is_system"]),
-                        "items": items,
-                    }
-                reg_users_cnt = conn.execute("SELECT COUNT(*) FROM users WHERE role_code='USER'").fetchone()[0]
-                self._send_json(200, {
-                    "prodi": prodi,
-                    "kaprodi": kaprodi,
-                    "dosen": dosen,
-                    "pejabat": pejabat,
-                    "custom_masters": custom_masters,
-                    "registered_users_count": reg_users_cnt,
-                })
+                self._send_json(200, build_masters_public(conn))
                 return
 
             if path == "/api/masters/wilayah":
@@ -829,16 +889,7 @@ class PersuratanHandler(BaseHTTPRequestHandler):
                 return
 
             if path == "/api/letters":
-                letters = [dict(r) for r in conn.execute("SELECT * FROM letter_types WHERE status='Aktif' ORDER BY id")]
-                for lt in letters:
-                    fields = [dict(f) for f in conn.execute("SELECT * FROM form_fields WHERE letter_id=? AND status='Aktif' ORDER BY order_no", (lt["id"],))]
-                    for fl in fields:
-                        if fl["category"] == "COLUMN_GROUP":
-                            fl["columns"] = [dict(c) for c in conn.execute("SELECT * FROM form_table_columns WHERE field_id=? ORDER BY order_no", (fl["id"],))]
-                        else:
-                            fl["columns"] = []
-                    lt["fields"] = fields
-                self._send_json(200, {"letters": letters})
+                self._send_json(200, {"letters": build_active_letters(conn)})
                 return
 
             if path == "/api/public/tracking":
@@ -910,7 +961,7 @@ class PersuratanHandler(BaseHTTPRequestHandler):
 
             if path == "/api/verifier/queue":
                 u = self._get_auth_user(conn)
-                if not u or u["role_code"] not in ("SUPERADMIN", "VERIFIER_AKADEMIK", "VERIFIER_PRODI"):
+                if not u or u["role_code"] not in ("SUPERADMIN", "VERIFIER_AKADEMIK", "VERIFIER_PRODI", "DOSEN"):
                     self._send_json(403, {"error": "Akses ditolak."})
                     return
                 sql = """SELECT s.*, l.nama_surat, l.theme_color_hex, l.requires_validation
@@ -921,6 +972,9 @@ class PersuratanHandler(BaseHTTPRequestHandler):
                 elif u["role_code"] == "VERIFIER_PRODI":
                     sql += " AND s.verifier_type='PRODI' AND s.assigned_prodi_id=?"
                     params.append(u["prodi_id"] or -1)
+                elif u["role_code"] == "DOSEN" and u["prodi_id"]:
+                    sql += " AND (s.assigned_prodi_id=? OR s.prodi_id=?)"
+                    params.extend([u["prodi_id"], u["prodi_id"]])
                 sql += " ORDER BY CASE WHEN s.status_surat='Menunggu Verifikasi' THEN 0 ELSE 1 END, s.id DESC"
                 rows = [dict(r) for r in conn.execute(sql, params)]
                 for r in rows:
@@ -930,6 +984,25 @@ class PersuratanHandler(BaseHTTPRequestHandler):
                     r["pdf_url"] = f"/drive/{urllib.parse.quote(r['pdf_rel_path'])}" if r["pdf_rel_path"] else ""
                     r["view_url"] = f"/?page=surat&no={urllib.parse.quote(r['nomor_ajuan'])}&sig={r['qr_sig']}" if r["status_surat"] == "Surat Terbit" else ""
                 self._send_json(200, {"queue": rows})
+                return
+
+            if path == "/api/verifier/users":
+                u = self._get_auth_user(conn)
+                if not u or u["role_code"] not in ("SUPERADMIN", "VERIFIER_AKADEMIK"):
+                    self._send_json(403, {"error": "Khusus Superadmin atau Verifikator Akademik."})
+                    return
+                rows = [
+                    dict(r)
+                    for r in conn.execute(
+                        """SELECT u.id, u.nim_nip, u.nama_lengkap, u.email, u.no_hp, u.prodi_id, u.role_code, u.status, u.created_at,
+                                  p.nama_prodi, p.jenjang, p.jenjang AS prodi_jenjang, p.singkatan
+                           FROM users u LEFT JOIN master_prodi p ON u.prodi_id=p.id
+                           WHERE u.role_code='USER'
+                           ORDER BY CASE WHEN u.status='PENDING' THEN 0 ELSE 1 END, u.id DESC LIMIT 250"""
+                    )
+                ]
+                pending_cnt = conn.execute("SELECT COUNT(*) FROM users WHERE role_code='USER' AND status='PENDING'").fetchone()[0]
+                self._send_json(200, {"users": rows, "pending_count": pending_cnt})
                 return
 
             if path == "/api/email-outbox":
@@ -946,30 +1019,98 @@ class PersuratanHandler(BaseHTTPRequestHandler):
                     return
 
                 if path == "/api/admin/stats":
-                    last_induk = conn.execute("SELECT COALESCE(MAX(nomor_urut), 227) FROM nomor_induk_surat").fetchone()[0]
+                    raw_last = get_setting(conn, "nomor_induk_last", "")
+                    last_induk = int(raw_last) if raw_last != "" else conn.execute("SELECT COALESCE(MAX(nomor_urut), 227) FROM nomor_induk_surat").fetchone()[0]
                     by_status = [dict(r) for r in conn.execute("SELECT status_surat, COUNT(*) AS cnt FROM submissions GROUP BY status_surat")]
                     by_letter = [dict(r) for r in conn.execute("SELECT letter_code, COUNT(*) AS cnt FROM submissions GROUP BY letter_code")]
-                    induk_rows = [dict(r) for r in conn.execute("SELECT * FROM nomor_induk_surat ORDER BY nomor_urut DESC LIMIT 30")]
+                    induk_rows = [dict(r) for r in conn.execute("SELECT * FROM nomor_induk_surat ORDER BY id DESC, nomor_urut DESC LIMIT 30")]
+                    pending_users_cnt = conn.execute("SELECT COUNT(*) FROM users WHERE status='PENDING'").fetchone()[0]
                     self._send_json(200, {
                         "total_letters": conn.execute("SELECT COUNT(*) FROM letter_types").fetchone()[0],
                         "total_users": conn.execute("SELECT COUNT(*) FROM users").fetchone()[0],
+                        "pending_users_count": pending_users_cnt,
                         "total_submissions": conn.execute("SELECT COUNT(*) FROM submissions").fetchone()[0],
                         "pending_count": conn.execute("SELECT COUNT(*) FROM submissions WHERE status_surat='Menunggu Verifikasi'").fetchone()[0],
                         "last_nomor_induk": last_induk,
+                        "portal_base_url": get_portal_base_url(conn),
                         "by_status": by_status,
                         "by_letter": by_letter,
                         "nomor_induk_list": induk_rows,
                     })
                     return
 
+                if path == "/api/admin/settings":
+                    raw_last = get_setting(conn, "nomor_induk_last", "")
+                    last_induk = int(raw_last) if raw_last != "" else conn.execute("SELECT COALESCE(MAX(nomor_urut), 227) FROM nomor_induk_surat").fetchone()[0]
+                    self._send_json(200, {
+                        "settings": {
+                            "portal_base_url": get_portal_base_url(conn),
+                            "nomor_induk_last": last_induk,
+                        }
+                    })
+                    return
+
                 if path == "/api/admin/users":
+                    q_txt = qs.get("q", [""])[0].strip()
+                    f_prodi = qs.get("prodi_id", [""])[0].strip()
+                    f_role = qs.get("role_code", [""])[0].strip()
+                    f_status = qs.get("status", [""])[0].strip()
+                    page = max(1, int(qs.get("page", ["1"])[0] or 1))
+                    psize_raw = qs.get("page_size", ["50"])[0]
+                    page_size = 5000 if psize_raw in ("0", "all") else max(10, min(200, int(psize_raw or 50)))
+
+                    where = ["1=1"]
+                    params: List[Any] = []
+                    if q_txt:
+                        like_q = f"%{q_txt}%"
+                        where.append("(LOWER(u.nama_lengkap) LIKE LOWER(?) OR LOWER(u.email) LIKE LOWER(?) OR LOWER(u.nim_nip) LIKE LOWER(?))")
+                        params.extend([like_q, like_q, like_q])
+                    if f_prodi:
+                        where.append("u.prodi_id=?")
+                        params.append(int(f_prodi))
+                    if f_role:
+                        where.append("u.role_code=?")
+                        params.append(f_role)
+                    if f_status:
+                        where.append("u.status=?")
+                        params.append(f_status)
+
+                    w_sql = " AND ".join(where)
+                    total_filtered = conn.execute(f"SELECT COUNT(*) FROM users u WHERE {w_sql}", params).fetchone()[0]
+                    total_all = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+                    pending_cnt = conn.execute("SELECT COUNT(*) FROM users WHERE status='PENDING'").fetchone()[0]
+                    prodi_counts = {
+                        str(r["prodi_id"]): r["cnt"]
+                        for r in conn.execute("SELECT prodi_id, COUNT(*) AS cnt FROM users WHERE prodi_id IS NOT NULL GROUP BY prodi_id")
+                    }
+                    role_counts = {
+                        r["role_code"]: r["cnt"]
+                        for r in conn.execute("SELECT role_code, COUNT(*) AS cnt FROM users GROUP BY role_code")
+                    }
                     users = [dict(r) for r in conn.execute(
-                        """SELECT u.id, u.nim_nip, u.nama_lengkap, u.email, u.no_hp, u.prodi_id, u.role_code, u.status, u.created_at,
-                                  p.nama_prodi, p.jenjang
-                           FROM users u LEFT JOIN master_prodi p ON u.prodi_id=p.id ORDER BY u.id DESC"""
+                        f"""SELECT u.id, u.nim_nip, u.nama_lengkap, u.email, u.no_hp, u.prodi_id, u.role_code, u.status, u.created_at,
+                                  COALESCE(p.nama_prodi, '') AS nama_prodi,
+                                  COALESCE(p.jenjang, '') AS jenjang,
+                                  COALESCE(p.jenjang, '') AS prodi_jenjang,
+                                  COALESCE(p.singkatan, '') AS singkatan
+                           FROM users u LEFT JOIN master_prodi p ON u.prodi_id=p.id
+                           WHERE {w_sql}
+                           ORDER BY CASE WHEN u.status='PENDING' THEN 0 ELSE 1 END, u.id DESC
+                           LIMIT ? OFFSET ?""",
+                        [*params, page_size, (page - 1) * page_size],
                     )]
                     roles = [dict(r) for r in conn.execute("SELECT * FROM roles ORDER BY id")]
-                    self._send_json(200, {"users": users, "roles": roles})
+                    self._send_json(200, {
+                        "users": users,
+                        "total": total_filtered,
+                        "total_all": total_all,
+                        "pending_count": pending_cnt,
+                        "prodi_counts": prodi_counts,
+                        "role_counts": role_counts,
+                        "page": page,
+                        "page_size": page_size,
+                        "roles": roles,
+                    })
                     return
 
                 if path == "/api/admin/letters":
@@ -1017,14 +1158,17 @@ class PersuratanHandler(BaseHTTPRequestHandler):
                 u = conn.execute(
                     """SELECT u.*, p.nama_prodi, p.jenjang AS prodi_jenjang, p.nama_lengkap_upper AS prodi_upper
                        FROM users u LEFT JOIN master_prodi p ON u.prodi_id = p.id
-                       WHERE LOWER(u.email)=LOWER(?) OR u.nim_nip=?""",
+                       WHERE LOWER(u.email)=LOWER(?) OR LOWER(TRIM(u.nim_nip))=LOWER(?)""",
                     (ident, ident),
                 ).fetchone()
                 if not u:
                     self._send_json(401, {"error": "Email/NIM atau password salah."})
                     return
+                if u["status"] == "PENDING":
+                    self._send_json(403, {"error": "Akun Anda masih menunggu verifikasi oleh Superadmin atau Verifikator Tim Akademik."})
+                    return
                 if u["status"] != "ACTIVE":
-                    self._send_json(403, {"error": "Akun dinonaktifkan oleh administrator."})
+                    self._send_json(403, {"error": "Akun dinonaktifkan atau ditolak oleh administrator."})
                     return
                 _, calc_h = hash_password(pwd, u["password_salt"])
                 if not secrets.compare_digest(calc_h, u["password_hash"]):
@@ -1039,36 +1183,43 @@ class PersuratanHandler(BaseHTTPRequestHandler):
                 conn.commit()
                 role = conn.execute("SELECT * FROM roles WHERE role_code=?", (u["role_code"],)).fetchone()
                 u_dict = {k: u[k] for k in u.keys() if k not in ("password_hash", "password_salt")}
+                u_dict["jenjang"] = u_dict.get("prodi_jenjang") or ""
                 u_dict["role_name"] = role["role_name"] if role else u["role_code"]
                 self._send_json(200, {"token": tok, "user": u_dict})
                 return
 
             if path == "/api/auth/register":
-                nama = str(body.get("nama_lengkap", "")).strip()
+                nama = str(body.get("nama_lengkap", "")).strip().upper()
                 nim = str(body.get("nim_nip", "")).strip()
                 email = str(body.get("email", "")).strip().lower()
                 pwd = str(body.get("password", ""))
                 hp = str(body.get("no_hp", "")).strip()
-                prodi_id = body.get("prodi_id")
-                if not nama or not email or len(pwd) < 6:
-                    self._send_json(400, {"error": "Nama lengkap, email valid, dan password minimal 6 karakter wajib diisi."})
+                prodi_id = body.get("prodi_id") or None
+                if not nama or not nim or not email or len(pwd) < 6:
+                    self._send_json(400, {"error": "Nama lengkap, NIM/NIP, email valid, dan password minimal 6 karakter wajib diisi."})
                     return
-                if conn.execute("SELECT id FROM users WHERE LOWER(email)=?", (email,)).fetchone():
-                    self._send_json(400, {"error": "Email sudah terdaftar."})
+                if conn.execute(
+                    "SELECT id FROM users WHERE LOWER(email)=? OR (TRIM(nim_nip)!='' AND LOWER(TRIM(nim_nip))=LOWER(?))",
+                    (email, nim),
+                ).fetchone():
+                    self._send_json(400, {"error": "NIM/NIP atau Email sudah terdaftar. Gunakan menu Lupa Password jika lupa kata sandi."})
                     return
                 salt, h = hash_password(pwd)
                 conn.execute(
                     "INSERT INTO users (nim_nip, nama_lengkap, email, password_salt, password_hash, no_hp, prodi_id, role_code, status, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
-                    (nim, nama.upper(), email, salt, h, hp, prodi_id, "USER", "ACTIVE", now_str()),
+                    (nim, nama, email, salt, h, hp, prodi_id, "USER", "PENDING", now_str()),
                 )
                 send_local_email(
                     conn, email,
-                    "[Persuratan FITK] Selamat Datang & Aktivasi Akun",
-                    f"Halo {nama},\n\nAkun Anda telah aktif pada Aplikasi Persuratan Digital FITK UIN Jakarta.\nEmail Login: {email}\nNIM/ID: {nim}\n",
+                    "[Persuratan FITK] Pendaftaran Akun Diterima (Menunggu Verifikasi)",
+                    f"Halo {nama},\n\nPendaftaran akun Anda pada Portal Persuratan Mahasiswa FITK UIN Jakarta telah kami terima.\nAkun Anda saat ini berstatus MENUNGGU VERIFIKASI oleh Superadmin atau Verifikator Tim Akademik.\nAnda akan menerima email pemberitahuan setelah akun diverifikasi.\nEmail Login: {email}\nNIM/NIP: {nim}\n",
                     "Registrasi",
                 )
                 conn.commit()
-                self._send_json(201, {"message": "Registrasi berhasil! Silakan login."})
+                self._send_json(201, {
+                    "status": "PENDING",
+                    "message": "Pendaftaran berhasil! Akun Anda menunggu verifikasi oleh Superadmin atau Verifikator Tim Akademik sebelum dapat digunakan untuk masuk.",
+                })
                 return
 
             if path == "/api/auth/forgot-password":
@@ -1081,15 +1232,17 @@ class PersuratanHandler(BaseHTTPRequestHandler):
                         "INSERT INTO password_reset_tokens (user_id, token_hash, raw_token, expires_at, created_at) VALUES (?,?,?,?,?)",
                         (u["id"], thash, raw_tok, time.time() + 900, now_str()),
                     )
-                    reset_link = f"{self._base_url()}/?page=reset-password&token={raw_tok}"
+                    portal_url = get_portal_base_url(conn, "https://surat-mahasiswa-fitk.pages.dev")
+                    login_link = f"{portal_url}/?page=login"
+                    reset_link = f"{portal_url}/?page=login&token={raw_tok}"
                     send_local_email(
                         conn, u["email"],
                         "[Persuratan FITK] Permintaan Reset Password",
-                        f"Yth. {u['nama_lengkap']},\n\nKami menerima permintaan reset password akun Anda.\nToken Reset: {raw_tok}\nTautan Reset (berlaku 15 menit):\n{reset_link}\n\nAbaikan jika Anda tidak merasa meminta reset password.",
+                        f"Yth. {u['nama_lengkap']},\n\nKami menerima permintaan reset password akun Anda.\nTautan Portal Login: {login_link}\nTautan Langsung Reset (berlaku 15 menit): {reset_link}\nToken Reset: {raw_tok}\n\nAbaikan jika Anda tidak merasa meminta reset password.",
                         "Reset_Password",
                     )
                     conn.commit()
-                self._send_json(200, {"message": "Jika email terdaftar, tautan reset password telah dikirim ke kotak masuk email (cek Kotak Masuk Lokal)."})
+                self._send_json(200, {"message": "Jika email terdaftar, tautan reset password telah dikirim ke email Anda."})
                 return
 
             if path == "/api/auth/reset-password":
@@ -1283,9 +1436,42 @@ class PersuratanHandler(BaseHTTPRequestHandler):
                 self._send_json(200, {"message": "Perbaikan berhasil dikirim ulang ke verifikator."})
                 return
 
+            # --- VERIFIER USER APPROVAL (SUPERADMIN & VERIFIER_AKADEMIK) ---
+            if path == "/api/verifier/users/decide" and method == "POST":
+                if u["role_code"] not in ("SUPERADMIN", "VERIFIER_AKADEMIK"):
+                    self._send_json(403, {"error": "Hanya Superadmin atau Verifikator Tim Akademik yang dapat memverifikasi akun pendaftar."})
+                    return
+                target_id = body.get("user_id")
+                decision = str(body.get("decision", "APPROVE")).upper()
+                target_u = conn.execute("SELECT * FROM users WHERE id=?", (target_id,)).fetchone()
+                if not target_u:
+                    self._send_json(404, {"error": "Pengguna tidak ditemukan."})
+                    return
+                new_status = "ACTIVE" if decision == "APPROVE" else "INACTIVE"
+                conn.execute("UPDATE users SET status=? WHERE id=?", (new_status, target_u["id"]))
+                portal_url = get_portal_base_url(conn, "https://surat-mahasiswa-fitk.pages.dev")
+                if new_status == "ACTIVE":
+                    send_local_email(
+                        conn, target_u["email"],
+                        "[Persuratan FITK] Akun Anda Telah Diverifikasi & Aktif",
+                        f"Yth. {target_u['nama_lengkap']},\n\nAkun mahasiswa Anda telah diverifikasi oleh {u['nama_lengkap']}.\nSilakan login melalui:\n{portal_url}/?page=login\n\nEmail: {target_u['email']}\nNIM/NIP: {target_u['nim_nip']}\n",
+                        "Verifikasi_Akun",
+                    )
+                else:
+                    send_local_email(
+                        conn, target_u["email"],
+                        "[Persuratan FITK] Pendaftaran Akun Ditolak / Dinonaktifkan",
+                        f"Yth. {target_u['nama_lengkap']},\n\nPendaftaran akun Anda belum disetujui. Alasan: {body.get('catatan') or '-'}.\n",
+                        "Verifikasi_Akun",
+                    )
+                log_audit(conn, u["email"], u["role_code"], f"USER_VERIFY_{decision}", target_u["email"], new_status)
+                conn.commit()
+                self._send_json(200, {"message": f"Akun {target_u['nama_lengkap']} diubah ke status {new_status}."})
+                return
+
             # --- VERIFIER DECISION ---
             if path == "/api/verifier/decide" and method == "POST":
-                if u["role_code"] not in ("SUPERADMIN", "VERIFIER_AKADEMIK", "VERIFIER_PRODI"):
+                if u["role_code"] not in ("SUPERADMIN", "VERIFIER_AKADEMIK", "VERIFIER_PRODI", "DOSEN"):
                     self._send_json(403, {"error": "Anda tidak memiliki izin verifikasi."})
                     return
                 no_aj = str(body.get("nomor_ajuan", "")).strip()
@@ -1300,6 +1486,9 @@ class PersuratanHandler(BaseHTTPRequestHandler):
                     return
                 if u["role_code"] == "VERIFIER_PRODI" and sub["assigned_prodi_id"] != u["prodi_id"]:
                     self._send_json(403, {"error": "Pengajuan ini bukan milik Program Studi Anda."})
+                    return
+                if u["role_code"] == "DOSEN" and u["prodi_id"] and sub["assigned_prodi_id"] != u["prodi_id"] and sub["prodi_id"] != u["prodi_id"]:
+                    self._send_json(403, {"error": "Pengajuan ini bukan milik Program Studi binaan Anda."})
                     return
                 if decision in ("Revisi", "Ditolak") and not catatan:
                     self._send_json(400, {"error": f"Catatan wajib diisi jika status {decision}."})
@@ -1343,39 +1532,185 @@ class PersuratanHandler(BaseHTTPRequestHandler):
                     self._send_json(403, {"error": "Khusus Superadmin."})
                     return
 
+                if path == "/api/admin/settings" and method == "PUT":
+                    if "portal_base_url" in body:
+                        purl = str(body.get("portal_base_url") or "https://surat-mahasiswa-fitk.pages.dev").strip().rstrip("/")
+                        set_setting(conn, "portal_base_url", purl)
+                    if "nomor_induk_last" in body and body["nomor_induk_last"] != "":
+                        n_last = max(0, int(body["nomor_induk_last"]))
+                        set_setting(conn, "nomor_induk_last", str(n_last))
+                    log_audit(conn, u["email"], u["role_code"], "UPDATE_SETTINGS", "app_settings", json.dumps(body))
+                    conn.commit()
+                    self._send_json(200, {
+                        "message": "Pengaturan sistem berhasil disimpan.",
+                        "settings": {
+                            "portal_base_url": get_portal_base_url(conn),
+                            "nomor_induk_last": int(get_setting(conn, "nomor_induk_last", "227") or 227),
+                        },
+                    })
+                    return
+
                 # 1. Users & Roles
                 if path == "/api/admin/users" and method == "POST":
-                    nama = str(body.get("nama_lengkap", "")).strip()
+                    nama = str(body.get("nama_lengkap", "")).strip().upper()
+                    nim = str(body.get("nim_nip", "")).strip()
                     email = str(body.get("email", "")).strip().lower()
-                    pwd = str(body.get("password", "fitk123"))
-                    role_c = str(body.get("role_code", "USER"))
+                    pwd = str(body.get("password", "fitk2026"))
+                    role_c = str(body.get("role_code", "USER")).strip().upper()
                     prodi_id = body.get("prodi_id") or None
+                    status_u = str(body.get("status") or "ACTIVE").upper()
                     if not nama or not email:
                         self._send_json(400, {"error": "Nama dan email wajib diisi."})
                         return
-                    if conn.execute("SELECT id FROM users WHERE LOWER(email)=?", (email,)).fetchone():
-                        self._send_json(400, {"error": "Email sudah digunakan."})
+                    if conn.execute(
+                        "SELECT id FROM users WHERE LOWER(email)=? OR (TRIM(nim_nip)!='' AND LOWER(TRIM(nim_nip))=LOWER(?))",
+                        (email, nim),
+                    ).fetchone():
+                        self._send_json(400, {"error": "Email atau NIM/NIP sudah digunakan akun lain."})
                         return
                     salt, h = hash_password(pwd)
                     conn.execute(
                         "INSERT INTO users (nim_nip, nama_lengkap, email, password_salt, password_hash, no_hp, prodi_id, role_code, status, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
-                        (str(body.get("nim_nip", "")).strip(), nama, email, salt, h, str(body.get("no_hp", "")), prodi_id, role_c, "ACTIVE", now_str()),
+                        (nim, nama, email, salt, h, str(body.get("no_hp", "")), prodi_id, role_c, status_u, now_str()),
                     )
                     log_audit(conn, u["email"], u["role_code"], "CREATE_USER", email, f"Role: {role_c}")
                     conn.commit()
                     self._send_json(201, {"message": "Pengguna berhasil dibuat."})
                     return
 
+                if path == "/api/admin/users/bulk-import" and method == "POST":
+                    rows_in = body.get("rows") or []
+                    if not isinstance(rows_in, list) or not rows_in:
+                        self._send_json(400, {"error": "Tidak ada baris data pengguna untuk diimpor."})
+                        return
+                    prodi_rows = conn.execute("SELECT id, jenjang, nama_prodi, singkatan, nama_lengkap_upper FROM master_prodi").fetchall()
+                    prodi_lookup: Dict[str, int] = {}
+                    for pr in prodi_rows:
+                        prodi_lookup[str(pr["id"])] = pr["id"]
+                        if pr["singkatan"]:
+                            prodi_lookup[str(pr["singkatan"]).strip().upper()] = pr["id"]
+                        prodi_lookup[str(pr["nama_prodi"]).strip().upper()] = pr["id"]
+                        prodi_lookup[str(pr["nama_lengkap_upper"]).strip().upper()] = pr["id"]
+                        prodi_lookup[f"{pr['jenjang']} - {pr['nama_prodi']}".strip().upper()] = pr["id"]
+
+                    seen_emails = {r[0].lower() for r in conn.execute("SELECT LOWER(email) FROM users").fetchall()}
+                    seen_nims = {r[0].strip().lower() for r in conn.execute("SELECT LOWER(TRIM(nim_nip)) FROM users WHERE TRIM(nim_nip)!=''").fetchall()}
+                    batch_insert: List[Tuple[Any, ...]] = []
+                    skipped: List[str] = []
+                    ts_now = now_str()
+                    for idx, raw_r in enumerate(rows_in, 1):
+                        nm = str(raw_r.get("nama_lengkap") or raw_r.get("Nama Lengkap") or "").strip().upper()
+                        nim_v = str(raw_r.get("nim_nip") or raw_r.get("NIM / NIP") or raw_r.get("NIM/NIP") or "").strip()
+                        em = str(raw_r.get("email") or raw_r.get("Email") or "").strip().lower()
+                        pw = str(raw_r.get("password") or raw_r.get("Password") or "fitk2026").strip() or "fitk2026"
+                        rc = str(raw_r.get("role_code") or raw_r.get("Role") or "USER").strip().upper()
+                        if rc not in ("SUPERADMIN", "VERIFIER_AKADEMIK", "VERIFIER_PRODI", "DOSEN", "USER"):
+                            rc = "USER"
+                        p_raw = str(raw_r.get("prodi_id") or raw_r.get("prodi_kode") or raw_r.get("prodi") or raw_r.get("Prodi") or "").strip()
+                        pid = prodi_lookup.get(p_raw.upper()) or prodi_lookup.get(p_raw)
+                        st_raw = str(raw_r.get("status") or raw_r.get("Status") or "ACTIVE").strip().upper()
+                        st = st_raw if st_raw in ("ACTIVE", "PENDING", "INACTIVE") else "ACTIVE"
+                        hp = str(raw_r.get("no_hp") or raw_r.get("No HP") or "").strip()
+
+                        if not nm or not em:
+                            skipped.append(f"Baris {idx}: Nama atau Email kosong")
+                            continue
+                        if em in seen_emails or (nim_v and nim_v.lower() in seen_nims):
+                            skipped.append(f"Baris {idx} ({em}): NIM/NIP atau Email duplikat")
+                            continue
+                        seen_emails.add(em)
+                        if nim_v:
+                            seen_nims.add(nim_v.lower())
+                        salt, h = hash_password(pw, fast_bulk=True)
+                        batch_insert.append((nim_v, nm, em, salt, h, hp, pid, rc, st, ts_now))
+
+                    if batch_insert:
+                        conn.executemany(
+                            "INSERT INTO users (nim_nip, nama_lengkap, email, password_salt, password_hash, no_hp, prodi_id, role_code, status, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                            batch_insert,
+                        )
+                    log_audit(conn, u["email"], u["role_code"], "BULK_IMPORT_USERS", f"inserted={len(batch_insert)}", f"skipped={len(skipped)}")
+                    conn.commit()
+                    self._send_json(201, {
+                        "inserted": len(batch_insert),
+                        "skipped": len(skipped),
+                        "skipped_samples": skipped[:10],
+                        "message": f"Berhasil mengimpor {len(batch_insert)} pengguna ({len(skipped)} dilewati/duplikat).",
+                    })
+                    return
+
+                if path == "/api/admin/users/bulk-action" and method == "POST":
+                    act = str(body.get("action") or "").upper()
+                    ids = [int(x) for x in (body.get("user_ids") or []) if str(x).isdigit()]
+                    if not ids:
+                        self._send_json(400, {"error": "Pilih minimal satu akun terlebih dahulu."})
+                        return
+                    safe_ids = [i for i in ids if i != u["id"]]
+                    if not safe_ids:
+                        self._send_json(400, {"error": "Tidak dapat memodifikasi akun Superadmin yang sedang aktif."})
+                        return
+                    ph = ",".join("?" for _ in safe_ids)
+                    if act == "VERIFY":
+                        conn.execute(f"UPDATE users SET status='ACTIVE' WHERE id IN ({ph})", safe_ids)
+                        conn.commit()
+                        self._send_json(200, {"message": f"{len(safe_ids)} akun telah diverifikasi (ACTIVE)."})
+                        return
+                    if act == "RESET_PASSWORD":
+                        new_pwd = str(body.get("new_password") or "fitk2026").strip() or "fitk2026"
+                        for uid_i in safe_ids:
+                            salt, h = hash_password(new_pwd)
+                            conn.execute("UPDATE users SET password_salt=?, password_hash=? WHERE id=?", (salt, h, uid_i))
+                        conn.commit()
+                        self._send_json(200, {"message": f"Password untuk {len(safe_ids)} akun direset."})
+                        return
+                    if act == "DELETE":
+                        conn.execute(f"DELETE FROM sessions WHERE user_id IN ({ph})", safe_ids)
+                        conn.execute(f"DELETE FROM users WHERE id IN ({ph})", safe_ids)
+                        log_audit(conn, u["email"], u["role_code"], "BULK_DELETE_USERS", ",".join(map(str, safe_ids)), f"count={len(safe_ids)}")
+                        conn.commit()
+                        self._send_json(200, {"message": f"{len(safe_ids)} akun berhasil dihapus."})
+                        return
+                    self._send_json(400, {"error": f"Aksi bulk '{act}' tidak dikenal."})
+                    return
+
                 m_uid = re.fullmatch(r"/api/admin/users/(\d+)", path)
                 if m_uid and method == "PUT":
                     uid = int(m_uid.group(1))
-                    conn.execute(
-                        "UPDATE users SET nama_lengkap=?, nim_nip=?, role_code=?, prodi_id=?, status=? WHERE id=?",
-                        (body.get("nama_lengkap"), body.get("nim_nip"), body.get("role_code"), body.get("prodi_id") or None, body.get("status", "ACTIVE"), uid),
-                    )
+                    nama_up = str(body.get("nama_lengkap") or "").strip().upper()
+                    nim_up = str(body.get("nim_nip") or "").strip()
+                    email_up = str(body.get("email") or "").strip().lower()
+                    dup = conn.execute(
+                        "SELECT id FROM users WHERE id!=? AND ((LOWER(email)=? AND ?!='') OR (TRIM(nim_nip)!='' AND LOWER(TRIM(nim_nip))=LOWER(?)))",
+                        (uid, email_up, email_up, nim_up),
+                    ).fetchone()
+                    if dup:
+                        self._send_json(400, {"error": "Email atau NIM/NIP sudah digunakan akun lain."})
+                        return
+                    if email_up:
+                        conn.execute(
+                            "UPDATE users SET nama_lengkap=?, nim_nip=?, email=?, role_code=?, prodi_id=?, status=? WHERE id=?",
+                            (nama_up, nim_up, email_up, body.get("role_code"), body.get("prodi_id") or None, body.get("status", "ACTIVE"), uid),
+                        )
+                    else:
+                        conn.execute(
+                            "UPDATE users SET nama_lengkap=?, nim_nip=?, role_code=?, prodi_id=?, status=? WHERE id=?",
+                            (nama_up, nim_up, body.get("role_code"), body.get("prodi_id") or None, body.get("status", "ACTIVE"), uid),
+                        )
                     log_audit(conn, u["email"], u["role_code"], "UPDATE_USER", str(uid), f"Role={body.get('role_code')}")
                     conn.commit()
                     self._send_json(200, {"message": "Data pengguna diperbarui."})
+                    return
+
+                if m_uid and method == "DELETE":
+                    uid = int(m_uid.group(1))
+                    if uid == u["id"]:
+                        self._send_json(400, {"error": "Tidak dapat menghapus akun yang sedang login."})
+                        return
+                    conn.execute("DELETE FROM sessions WHERE user_id=?", (uid,))
+                    conn.execute("DELETE FROM users WHERE id=?", (uid,))
+                    log_audit(conn, u["email"], u["role_code"], "DELETE_USER", str(uid), "Deleted")
+                    conn.commit()
+                    self._send_json(200, {"message": "Pengguna berhasil dihapus."})
                     return
 
                 m_ureset = re.fullmatch(r"/api/admin/users/(\d+)/reset-password", path)

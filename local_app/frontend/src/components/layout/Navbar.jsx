@@ -27,7 +27,7 @@ export default function Navbar() {
       key: "verifier",
       label: "Verifikator",
       icon: UserCheck,
-      show: Boolean(user && ["VERIFIER_AKADEMIK", "VERIFIER_PRODI", "SUPERADMIN"].includes(user.role_code)),
+      show: Boolean(user && ["VERIFIER_AKADEMIK", "VERIFIER_PRODI", "DOSEN", "SUPERADMIN"].includes(user.role_code)),
     },
     {
       key: "admin",

@@ -1,5 +1,6 @@
 import React from "react";
 import { motion } from "framer-motion";
+import { Loader2 } from "lucide-react";
 
 const VARIANT_CLASSES = {
   primary:
@@ -32,19 +33,22 @@ export default function Button({
   className = "",
   type = "button",
   disabled = false,
+  loading = false,
   onClick,
   ...props
 }) {
+  const isBlocked = disabled || loading;
   return (
     <motion.button
-      whileHover={disabled ? undefined : { y: -1 }}
-      whileTap={disabled ? undefined : { scale: 0.98 }}
+      whileHover={isBlocked ? undefined : { y: -1 }}
+      whileTap={isBlocked ? undefined : { scale: 0.98 }}
       type={type}
-      disabled={disabled}
+      disabled={isBlocked}
       onClick={onClick}
       className={`inline-flex items-center justify-center font-semibold transition-colors duration-150 focus:outline-none focus:ring-2 focus:ring-brand-500/30 disabled:opacity-50 disabled:cursor-not-allowed ${VARIANT_CLASSES[variant] || VARIANT_CLASSES.primary} ${SIZE_CLASSES[size] || SIZE_CLASSES.md} ${className}`}
       {...props}
     >
+      {loading && <Loader2 className="w-4 h-4 animate-spin shrink-0" />}
       {children}
     </motion.button>
   );

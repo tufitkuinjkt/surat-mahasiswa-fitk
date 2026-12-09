@@ -502,22 +502,6 @@ export default function AdminCustomFormTab() {
                   </FieldLabel>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <FieldLabel label="Folder Besar Penyimpanan Drive">
-                    <Input
-                      value={draft.folder_besar}
-                      onChange={(e) => setDraft((p) => ({ ...p, folder_besar: e.target.value }))}
-                    />
-                  </FieldLabel>
-                  <FieldLabel label="Pola Auto-Subfolder Surat Jadi">
-                    <Input
-                      value={draft.subfolder_pattern}
-                      onChange={(e) =>
-                        setDraft((p) => ({ ...p, subfolder_pattern: e.target.value }))
-                      }
-                    />
-                  </FieldLabel>
-                </div>
               </div>
             )}
 

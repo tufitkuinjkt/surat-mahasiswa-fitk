@@ -251,15 +251,44 @@ const ltRes = callApi("POST", "/api/admin/letters", {
 }, admTok);
 assert.ok(ltRes.id);
 
-// 5. Register Student, Submit Auto-Approve Letter -> Check LockService Numbering, PDF in Drive Subfolder & Email
-callApi("POST", "/api/auth/register", {
+// 5. Register Student (PENDING -> Reject Dup NIM -> Verify -> Forgot/Reset Link -> Submit Letter)
+const regRes = callApi("POST", "/api/auth/register", {
   nama_lengkap: "mahasiswa uji",
   nim_nip: "11220183000011",
   email: "mhs.gas@uinjkt.ac.id",
   password: "password123",
   prodi_id: 11,
 });
-const mhsTok = callApi("POST", "/api/auth/login", { email: "mhs.gas@uinjkt.ac.id", password: "password123" }).token;
+assert.equal(regRes.status, "PENDING");
+
+// Duplicate NIM must fail
+const dupReg = callApi("POST", "/api/auth/register", {
+  nama_lengkap: "duplikat nim",
+  nim_nip: "11220183000011",
+  email: "dup@uinjkt.ac.id",
+  password: "password123",
+  prodi_id: 11,
+});
+assert.ok(dupReg.error);
+
+// Pending user cannot login
+const preLogin = callApi("POST", "/api/auth/login", { email: "mhs.gas@uinjkt.ac.id", password: "password123" });
+assert.ok(preLogin.error);
+
+// Admin lists users (ensure jenjang present & never undefined) and verifies student
+const admUsers = callApi("GET", "/api/admin/users", {}, admTok, "page=1&page_size=50");
+const mhsRow = admUsers.users.find((x) => x.email === "mhs.gas@uinjkt.ac.id");
+assert.equal(mhsRow.nama_lengkap, "MAHASISWA UJI");
+assert.equal(mhsRow.jenjang, "S1");
+callApi("POST", "/api/verifier/users/decide", { user_id: mhsRow.id, decision: "APPROVE" }, admTok);
+
+// Check Forgot Password email contains default https://surat-mahasiswa-fitk.pages.dev/?page=login
+callApi("POST", "/api/auth/forgot-password", { email: "mhs.gas@uinjkt.ac.id" });
+assert.ok(sentEmails.some((m) => String(m.body).includes("https://surat-mahasiswa-fitk.pages.dev/?page=login")));
+
+const mhsLogin = callApi("POST", "/api/auth/login", { email: "mhs.gas@uinjkt.ac.id", password: "password123" });
+const mhsTok = mhsLogin.token;
+assert.ok(mhsTok);
 
 const subRes = callApi("POST", "/api/submissions", {
   letter_id: ltRes.id,
@@ -284,7 +313,38 @@ assert.equal(suratView.surat.validity_status, "VALID");
 assert.equal(suratView.surat.payload["Nama Lengkap"], "MAHASISWA UJI");
 assert.equal(suratView.surat.tables["Daftar Anggota"][0].Nama, "Budi Santoso");
 assert.equal(suratView.surat.tables["Daftar Anggota"][0].Email, "budi@test.id");
-assert.ok(sentEmails.length >= 2);
+
+// 6. Test Bulk Import + Excel Sheet Trigger + DOSEN role + Settings Yearly Reset
+const bulkRes = callApi("POST", "/api/admin/users/bulk-import", {
+  rows: [
+    { nama_lengkap: "mahasiswa batch 1", nim_nip: "1125001", email: "b1@mhs.uinjkt.ac.id", role_code: "USER", prodi_kode: "PGMI", password: "pw1" },
+    { nama_lengkap: "dosen verif gas", nim_nip: "1980002", email: "dosen@uinjkt.ac.id", role_code: "DOSEN", prodi_kode: "PGMI", password: "pw2" },
+  ],
+}, admTok);
+assert.equal(bulkRes.inserted, 2);
+
+const dosLogin = callApi("POST", "/api/auth/login", { email: "dosen@uinjkt.ac.id", password: "pw2" });
+assert.ok(Array.isArray(callApi("GET", "/api/verifier/queue", {}, dosLogin.token).queue));
+assert.ok(callApi("GET", "/api/admin/users", {}, dosLogin.token).error);
+
+callApi("PUT", "/api/admin/settings", { nomor_induk_last: 0, portal_base_url: "https://surat-mahasiswa-fitk.pages.dev" }, admTok);
+const subResetRes = callApi("POST", "/api/submissions", {
+  letter_id: ltRes.id,
+  payload: {
+    "Email Aktif": "MHS.GAS@UINJKT.AC.ID",
+    "Nama Lengkap": "mahasiswa uji",
+    "NIM Mahasiswa": "11220183000011",
+    "Program Studi": "PENDIDIKAN GURU MADRASAH IBTIDAIYAH (PGMI)",
+  },
+  table_rows: {
+    "Daftar Anggota": [{ Nama: "ani lestari", Email: "Ani@Test.ID" }],
+  },
+  files: {},
+}, mhsTok);
+assert.equal(subResetRes.nomor_induk, 1);
+
+assert.ok(callApi("GET", "/api/bootstrap").letters.length === 1);
+assert.ok(sentEmails.length >= 4);
 
 console.log(JSON.stringify({
   gas_mock_status: "ALL_PASSED",

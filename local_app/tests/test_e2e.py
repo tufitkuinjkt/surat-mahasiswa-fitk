@@ -169,36 +169,64 @@ def run_all_tests() -> dict:
         assert len(kels["items"]) >= 10
         results["passed"].append("clean_demo_free_catalog_and_custom_database")
 
-        # 3. Auth Register + Forgot/Reset Password
-        _, _ = cli.request("POST", "/api/auth/register", {
+        # 3. Auth Register (Auto-Capital, Duplicate NIM Check, Pending Verification) + Forgot/Reset Password
+        _, reg_siti = cli.request("POST", "/api/auth/register", {
             "nama_lengkap": "Siti Rahmawati",
             "nim_nip": "11220183000099",
             "email": "siti.rahma@mhs.uinjkt.ac.id",
             "password": "passwordAwal123",
             "prodi_id": 11,  # PGMI
         }, 201)
-        _, _ = cli.request("POST", "/api/auth/forgot-password", {"email": "siti.rahma@mhs.uinjkt.ac.id"}, 200)
-        _, outbox = cli.request("GET", "/api/email-outbox", expect_status=200)
-        reset_mail = next(m for m in outbox["emails"] if m["trigger_type"] == "Reset_Password")
-        reset_tok = re.search(r"Token Reset:\s*(\S+)", reset_mail["body_text"]).group(1)
-        cli.request("POST", "/api/auth/reset-password", {"token": reset_tok, "new_password": "passwordBaru456"}, 200)
-        logged_u = cli.login("siti.rahma@mhs.uinjkt.ac.id", "passwordBaru456")
-        assert logged_u["prodi_jenjang"] == "S1" and "PGMI" in logged_u["prodi_upper"]
-        _, mpub_after = cli.request("GET", "/api/masters/public", expect_status=200)
-        assert mpub_after["registered_users_count"] == 1
-        results["passed"].append("auth_register_reset_password_and_login_prefill")
+        assert reg_siti["status"] == "PENDING"
 
-        # 4. Superadmin Creates Verifiers, Custom Master, & Letter Formats From Scratch
+        # Duplicate NIM with different email must be rejected
+        cli.request("POST", "/api/auth/register", {
+            "nama_lengkap": "Duplikat NIM",
+            "nim_nip": "11220183000099",
+            "email": "lain@mhs.uinjkt.ac.id",
+            "password": "passwordAwal123",
+            "prodi_id": 11,
+        }, 400)
+
+        # Unverified manual user cannot login yet
+        cli.request("POST", "/api/auth/login", {
+            "email": "siti.rahma@mhs.uinjkt.ac.id",
+            "password": "passwordAwal123",
+        }, 403)
+
+        # Superadmin creates Verifier Akademik first, who approves Siti
         cli.login("admin@fitk.uinjkt.ac.id", "admin123")
         pgmi_id = next(p["id"] for p in mpub["prodi"] if p["singkatan"] == "PGMI")
         pbsi_id = next(p["id"] for p in mpub["prodi"] if p["singkatan"] == "PBSI")
-
         cli.request("POST", "/api/admin/users", {
             "nama_lengkap": "Petugas Akademik FITK",
             "email": "akademik@fitk.uinjkt.ac.id",
             "password": "staff123",
             "role_code": "VERIFIER_AKADEMIK",
         }, 201)
+
+        cli.login("akademik@fitk.uinjkt.ac.id", "staff123")
+        _, v_users = cli.request("GET", "/api/verifier/users", expect_status=200)
+        siti_row = next(u for u in v_users["users"] if u["email"] == "siti.rahma@mhs.uinjkt.ac.id")
+        assert siti_row["nama_lengkap"] == "SITI RAHMAWATI"
+        assert siti_row["jenjang"] == "S1"
+        cli.request("POST", "/api/verifier/users/decide", {"user_id": siti_row["id"], "decision": "APPROVE"}, 200)
+
+        cli.token = None
+        _, _ = cli.request("POST", "/api/auth/forgot-password", {"email": "siti.rahma@mhs.uinjkt.ac.id"}, 200)
+        _, outbox = cli.request("GET", "/api/email-outbox", expect_status=200)
+        reset_mail = next(m for m in outbox["emails"] if m["trigger_type"] == "Reset_Password")
+        assert "https://surat-mahasiswa-fitk.pages.dev/?page=login" in reset_mail["body_text"]
+        reset_tok = re.search(r"Token Reset:\s*(\S+)", reset_mail["body_text"]).group(1)
+        cli.request("POST", "/api/auth/reset-password", {"token": reset_tok, "new_password": "passwordBaru456"}, 200)
+        logged_u = cli.login("siti.rahma@mhs.uinjkt.ac.id", "passwordBaru456")
+        assert logged_u["prodi_jenjang"] == "S1" and logged_u["jenjang"] == "S1" and "PGMI" in logged_u["prodi_upper"]
+        _, mpub_after = cli.request("GET", "/api/masters/public", expect_status=200)
+        assert mpub_after["registered_users_count"] == 1
+        results["passed"].append("auth_register_reset_password_and_login_prefill")
+
+        # 4. Superadmin Creates Remaining Verifiers, Custom Master, & Letter Formats From Scratch
+        cli.login("admin@fitk.uinjkt.ac.id", "admin123")
         cli.request("POST", "/api/admin/users", {
             "nama_lengkap": "Kaprodi PGMI",
             "email": "kaprodi.pgmi@fitk.uinjkt.ac.id",
@@ -366,6 +394,59 @@ def run_all_tests() -> dict:
         assert "Dindin Ridwanudin" in view_prodi["surat"]["signer"]["nama"]
         results["passed"].append("prodi_scoping_revisi_and_dynamic_kaprodi")
 
+        # 8. Test 4,000-Student Excel Bulk Import Capacity + Prodi Filtering + DOSEN Verifier + Settings Yearly Reset
+        cli.login("admin@fitk.uinjkt.ac.id", "admin123")
+        bulk_4000 = [
+            {
+                "nama_lengkap": f"Mahasiswa FITK {idx:04d}",
+                "nim_nip": f"112400{idx:04d}",
+                "email": f"mhs{idx:04d}@mhs.uinjkt.ac.id",
+                "role_code": "USER",
+                "prodi_kode": "PGMI" if idx % 2 == 0 else "PAI",
+                "password": "fitk2026",
+                "status": "ACTIVE",
+            }
+            for idx in range(1, 4001)
+        ]
+        _, imp_4k = cli.request("POST", "/api/admin/users/bulk-import", {"rows": bulk_4000}, 201)
+        assert imp_4k["inserted"] == 4000
+
+        _, paged_pgmi = cli.request("GET", f"/api/admin/users?page=1&page_size=50&prodi_id={pgmi_id}", expect_status=200)
+        assert len(paged_pgmi["users"]) == 50
+        assert paged_pgmi["total"] >= 2000
+        assert paged_pgmi["total_all"] >= 4005
+        assert all(u["jenjang"] for u in paged_pgmi["users"])
+
+        # Role DOSEN acts as Verifier ONLY
+        cli.request("POST", "/api/admin/users", {
+            "nama_lengkap": "Dr. Dosen Verifikator",
+            "nim_nip": "198201012010011009",
+            "email": "dosen.verif@uinjkt.ac.id",
+            "password": "dosen123",
+            "role_code": "DOSEN",
+            "prodi_id": pgmi_id,
+        }, 201)
+        cli.login("dosen.verif@uinjkt.ac.id", "dosen123")
+        _, dosen_q = cli.request("GET", "/api/verifier/queue", expect_status=200)
+        assert isinstance(dosen_q["queue"], list)
+        cli.request("GET", "/api/admin/users", expect_status=403)
+
+        # Edit, Reset, Bulk Action, & Yearly Nomor Induk Reset via Settings
+        cli.login("admin@fitk.uinjkt.ac.id", "admin123")
+        cli.request("PUT", "/api/admin/settings", {
+            "portal_base_url": "https://portal-baru.fitk.uinjkt.ac.id",
+            "nomor_induk_last": 0,
+        }, 200)
+        _, cfg_chk = cli.request("GET", "/api/admin/settings", expect_status=200)
+        assert cfg_chk["settings"]["nomor_induk_last"] == 0
+        assert cfg_chk["settings"]["portal_base_url"] == "https://portal-baru.fitk.uinjkt.ac.id"
+
+        # Bootstrap combined endpoint check
+        _, boot = cli.request("GET", "/api/bootstrap", expect_status=200)
+        assert len(boot["prodi"]) == 18 and len(boot["letters"]) == 3
+        assert boot["registered_users_count"] >= 4001
+
+        results["passed"].append("4000_student_capacity_dosen_role_and_yearly_reset")
         results["final_nomor_induk"] = 230
         return results
 

@@ -283,15 +283,15 @@ export default function HomePage() {
                 <div className="bg-white rounded-2xl border border-brand-100 p-5 shadow-sm space-y-2.5">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-extrabold text-slate-900">
-                      Otentikasi &amp; Arsip Drive
+                      Otentikasi QR Digital
                     </span>
                     <Badge tone="green">
                       <CheckCircle2 className="w-3 h-3" /> QR VERIFIED
                     </Badge>
                   </div>
                   <p className="text-xs text-slate-600 leading-relaxed">
-                    Setiap surat terbit mendapat penomoran induk global anti-ganda, QR validasi daring,
-                    dan tersimpan otomatis ke subfolder Google Drive beserta berkas unggahan pemohon.
+                    Setiap surat terbit mendapat penomoran induk resmi dan kode QR validasi daring
+                    yang dapat dipindai untuk memeriksa keaslian dokumen.
                   </p>
                 </div>
               </div>

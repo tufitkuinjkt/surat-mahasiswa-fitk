@@ -90,7 +90,7 @@ export default function TrackingPage() {
                   placeholder="Masukkan Nomor Ajuan atau Nomor Surat Resmi..."
                 />
               </div>
-              <Button type="submit" disabled={loading}>
+              <Button type="submit" loading={loading}>
                 {loading ? "Mencari..." : "Lacak Surat"}
               </Button>
             </form>

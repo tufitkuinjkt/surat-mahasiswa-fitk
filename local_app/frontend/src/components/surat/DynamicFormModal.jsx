@@ -781,7 +781,7 @@ export default function DynamicFormModal({ onSuccess }) {
           <Button type="button" variant="outline" onClick={closeLetterForm}>
             Batal
           </Button>
-          <Button type="submit" disabled={submitting}>
+          <Button type="submit" loading={submitting}>
             {submitting
               ? "Memproses..."
               : reviseSub

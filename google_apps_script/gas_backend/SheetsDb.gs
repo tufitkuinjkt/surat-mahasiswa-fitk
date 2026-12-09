@@ -58,6 +58,10 @@ const SHEET_SCHEMAS = {
   [SHEETS.AUDIT_LOGS]: [
     "id", "actor_email", "actor_role", "action", "target", "detail", "created_at"
   ],
+  [SHEETS.APP_SETTINGS]: ["key", "value", "updated_at"],
+  [SHEETS.IMPORT_PENGGUNA]: [
+    "nama_lengkap", "nim_nip", "email", "role_code", "prodi_kode_atau_nama", "password", "status", "hasil_sync"
+  ],
 };
 
 // Cache in-memory per HTTP/RPC invocation
@@ -195,6 +199,15 @@ function setupDatabaseAndDrive() {
       },
       {
         id: 4,
+        role_code: "DOSEN",
+        role_name: "Dosen / Verifikator",
+        description: "Dosen FITK yang berperan sebagai Verifikator pengajuan surat sesuai Prodi binaan atau Fakultas.",
+        permissions_json: '["verify_akademik","verify_prodi","tracking","view_surat"]',
+        allowed_letter_codes_json: '["*"]',
+        is_system: 1,
+      },
+      {
+        id: 5,
         role_code: "USER",
         role_name: "Pengguna Umum (Mahasiswa/Civitas)",
         description: "Mengajukan surat, merevisi ajuan, melacak progres, dan mengunduh PDF.",
@@ -229,6 +242,12 @@ function setupDatabaseAndDrive() {
       { id: 3, kode: "WD3", a_n: "a.n. Dekan", jabatan: "Wakil Dekan Bidang Kemahasiswaan, Alumni dan Kerjasama", nama_pejabat: "Salamah Agung, M.A., Ph.D.", nip: "19790624 200604 2 002", pangkat_gol: "Pembina TK. IV/a", ttd_asset: "ttd_wd3.png" },
     ].forEach((p) => sheetAppend_(SHEETS.MASTER_PEJABAT, p));
   }
+
+  if (sheetAll_(SHEETS.APP_SETTINGS).length === 0) {
+    setSetting_("portal_base_url", "https://surat-mahasiswa-fitk.pages.dev");
+    setSetting_("nomor_induk_last", "227");
+  }
+  generateUserImportTemplateSheet_();
 
   return {
     spreadsheetId: ss.getId(),
@@ -275,6 +294,108 @@ function importCustomDatabaseFromDrive() {
 
 function invalidateSheetCache_(sheetName) {
   delete _SHEET_MEM_CACHE[sheetName];
+}
+
+function getScriptCacheSafe_() {
+  try {
+    return typeof CacheService !== "undefined" ? CacheService.getScriptCache() : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function cacheGetJson_(key) {
+  const c = getScriptCacheSafe_();
+  if (!c) return null;
+  try {
+    const raw = c.get(key);
+    return raw ? JSON.parse(raw) : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function cachePutJson_(key, obj, ttlSec) {
+  const c = getScriptCacheSafe_();
+  if (!c) return;
+  try {
+    const raw = JSON.stringify(obj);
+    if (raw.length < 95000) {
+      c.put(key, raw, ttlSec || 120);
+    }
+  } catch (_) {}
+}
+
+function invalidatePublicCaches_() {
+  const c = getScriptCacheSafe_();
+  if (!c) return;
+  try {
+    c.removeAll(["fitk_bootstrap_v1", "fitk_masters_pub_v1", "fitk_letters_pub_v1"]);
+  } catch (_) {}
+}
+
+function ensureSettingSheet_() {
+  const ss = getSpreadsheet_();
+  let sh = ss.getSheetByName(SHEETS.APP_SETTINGS);
+  if (!sh) {
+    sh = ss.insertSheet(SHEETS.APP_SETTINGS);
+    const cols = SHEET_SCHEMAS[SHEETS.APP_SETTINGS];
+    sh.getRange(1, 1, 1, cols.length).setValues([cols]);
+    sh.setFrozenRows(1);
+  }
+}
+
+function getSetting_(key, defaultVal) {
+  const props = PropertiesService.getScriptProperties();
+  if (key === "portal_base_url") {
+    const pv = props.getProperty(PROP_KEYS.PORTAL_BASE_URL);
+    if (pv) return pv;
+  }
+  if (key === "nomor_induk_last") {
+    const nv = props.getProperty(PROP_KEYS.NOMOR_INDUK_LAST);
+    if (nv !== null && nv !== "") return nv;
+  }
+  try {
+    ensureSettingSheet_();
+    const hit = sheetAll_(SHEETS.APP_SETTINGS).find((r) => String(r.key) === String(key));
+    if (hit && hit.value !== undefined && hit.value !== "") return String(hit.value);
+  } catch (_) {}
+  return defaultVal !== undefined ? defaultVal : "";
+}
+
+function setSetting_(key, value) {
+  const props = PropertiesService.getScriptProperties();
+  if (key === "portal_base_url") props.setProperty(PROP_KEYS.PORTAL_BASE_URL, String(value));
+  if (key === "nomor_induk_last") props.setProperty(PROP_KEYS.NOMOR_INDUK_LAST, String(value));
+  ensureSettingSheet_();
+  const rows = sheetAll_(SHEETS.APP_SETTINGS);
+  if (rows.some((r) => String(r.key) === String(key))) {
+    sheetUpdateBy_(SHEETS.APP_SETTINGS, "key", String(key), { value: String(value), updated_at: nowStr_() });
+  } else {
+    sheetAppend_(SHEETS.APP_SETTINGS, { key: String(key), value: String(value), updated_at: nowStr_() });
+  }
+  invalidatePublicCaches_();
+}
+
+function getPortalBaseUrl_() {
+  const v = String(getSetting_("portal_base_url", "https://surat-mahasiswa-fitk.pages.dev") || "https://surat-mahasiswa-fitk.pages.dev")
+    .trim()
+    .replace(/\/$/, "");
+  return v || "https://surat-mahasiswa-fitk.pages.dev";
+}
+
+function ensureDosenRoleExists_() {
+  const roles = sheetAll_(SHEETS.ROLES);
+  if (!roles.some((r) => r.role_code === "DOSEN")) {
+    sheetAppend_(SHEETS.ROLES, {
+      role_code: "DOSEN",
+      role_name: "Dosen / Verifikator",
+      description: "Dosen FITK yang berperan sebagai Verifikator pengajuan surat sesuai Prodi binaan atau Fakultas.",
+      permissions_json: '["verify_akademik","verify_prodi","tracking","view_surat"]',
+      allowed_letter_codes_json: '["*"]',
+      is_system: 1,
+    });
+  }
 }
 
 function sheetAll_(sheetName) {
@@ -359,6 +480,28 @@ function sheetUpdateBy_(sheetName, matchCol, matchVal, patchObj) {
   return updated;
 }
 
+function sheetAppendBatch_(sheetName, objectsList) {
+  if (!objectsList || objectsList.length === 0) return [];
+  const ss = getSpreadsheet_();
+  const sh = ss.getSheetByName(sheetName);
+  const cols = SHEET_SCHEMAS[sheetName];
+  const hasId = cols.includes("id");
+  let nextId = hasId ? nextIdFor_(sheetName) : 1;
+  const saved = [];
+  const matrix = objectsList.map((obj) => {
+    const payload = { ...obj };
+    if (hasId && !payload.id) {
+      payload.id = nextId++;
+    }
+    saved.push(payload);
+    return cols.map((c) => (payload[c] !== undefined && payload[c] !== null ? payload[c] : ""));
+  });
+  const startRow = Math.max(2, sh.getLastRow() + 1);
+  sh.getRange(startRow, 1, matrix.length, cols.length).setValues(matrix);
+  invalidateSheetCache_(sheetName);
+  return saved;
+}
+
 function sheetDeleteBy_(sheetName, matchCol, matchVal) {
   const ss = getSpreadsheet_();
   const sh = ss.getSheetByName(sheetName);
@@ -368,4 +511,84 @@ function sheetDeleteBy_(sheetName, matchCol, matchVal) {
   rows.forEach((r) => sh.deleteRow(r._rowIndex));
   if (rows.length > 0) invalidateSheetCache_(sheetName);
   return rows.length;
+}
+
+/**
+ * Trigger Menu & Template Excel/Spreadsheet IMPORT_PENGGUNA di Google Sheets
+ */
+function onOpen() {
+  try {
+    SpreadsheetApp.getUi()
+      .createMenu("FITK Persuratan")
+      .addItem("1. Siapkan Sheet Template Import Pengguna", "generateUserImportTemplateSheet_")
+      .addItem("2. Jalankan Import Pengguna Sekarang", "importUsersFromSheetTrigger")
+      .addItem("3. Setup / Upgrade Database & Drive", "setupDatabaseAndDrive")
+      .addToUi();
+  } catch (_) {}
+}
+
+function onEdit(e) {
+  try {
+    if (!e || !e.range) return;
+    const sh = e.range.getSheet();
+    if (sh.getName() !== SHEETS.IMPORT_PENGGUNA) return;
+    const row = e.range.getRow();
+    const col = e.range.getColumn();
+    if (row > 1 && col === 1) {
+      const val = String(e.range.getValue() || "").trim();
+      if (val && val !== val.toUpperCase()) {
+        e.range.setValue(val.toUpperCase());
+      }
+    }
+  } catch (_) {}
+}
+
+function generateUserImportTemplateSheet_() {
+  const ss = getSpreadsheet_();
+  let sh = ss.getSheetByName(SHEETS.IMPORT_PENGGUNA);
+  if (!sh) sh = ss.insertSheet(SHEETS.IMPORT_PENGGUNA);
+  const cols = SHEET_SCHEMAS[SHEETS.IMPORT_PENGGUNA];
+  if (sh.getLastRow() === 0) {
+    sh.getRange(1, 1, 1, cols.length).setValues([cols]);
+    sh.getRange(1, 1, 1, cols.length).setBackground("#0D949E").setFontColor("#FFFFFF").setFontWeight("bold");
+    sh.setFrozenRows(1);
+    try {
+      if (typeof SpreadsheetApp.newDataValidation === "function") {
+        const roleRule = SpreadsheetApp.newDataValidation().requireValueInList(["USER", "DOSEN", "VERIFIER_PRODI", "VERIFIER_AKADEMIK"], true).build();
+        const stRule = SpreadsheetApp.newDataValidation().requireValueInList(["ACTIVE", "PENDING"], true).build();
+        sh.getRange("D2:D4005").setDataValidation(roleRule);
+        sh.getRange("G2:G4005").setDataValidation(stRule);
+      }
+    } catch (_) {}
+  }
+  return sh;
+}
+
+function importUsersFromSheetTrigger() {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(25000);
+  try {
+    const sh = generateUserImportTemplateSheet_();
+    const lastRow = sh.getLastRow();
+    if (lastRow <= 1) return { inserted: 0, skipped: 0 };
+    const vals = sh.getRange(2, 1, lastRow - 1, 8).getValues();
+    const rowsIn = vals.map((r) => ({
+      nama_lengkap: r[0],
+      nim_nip: r[1],
+      email: r[2],
+      role_code: r[3],
+      prodi_kode: r[4],
+      password: r[5],
+      status: r[6],
+    }));
+    const res = bulkImportUsersInternal_(rowsIn, "TRIGGER_SHEET", "SUPERADMIN");
+    const statusCol = vals.map((r, i) => {
+      if (!String(r[0] || "").trim() || !String(r[2] || "").trim()) return ["BARIS KOSONG"];
+      return [res.rowStatuses[i] || "OK"];
+    });
+    sh.getRange(2, 8, statusCol.length, 1).setValues(statusCol);
+    return res;
+  } finally {
+    lock.releaseLock();
+  }
 }

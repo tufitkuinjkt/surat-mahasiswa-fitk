@@ -185,13 +185,134 @@ function saveLetterFields_(letterId, fields) {
   });
 }
 
+function buildMastersPublicGas_() {
+  const cached = cacheGetJson_("fitk_masters_pub_v1");
+  if (cached) return cached;
+  const prodi = sheetAll_(SHEETS.MASTER_PRODI).filter((p) => p.status === "Aktif");
+  const kaprodi = sheetAll_(SHEETS.MASTER_KAPRODI).filter((k) => k.status === "Aktif");
+  const dosen = sheetAll_(SHEETS.MASTER_DOSEN);
+  const pejabat = sheetAll_(SHEETS.MASTER_PEJABAT);
+  const cmRows = sheetAll_(SHEETS.CUSTOM_MASTERS);
+  const cmItemsAll = sheetAll_(SHEETS.CUSTOM_MASTER_ITEMS);
+  const customMasters = {};
+  cmRows.forEach((cm) => {
+    const items = cmItemsAll
+      .filter((it) => Number(it.master_id) === Number(cm.id) && Number(it.is_active) === 1)
+      .map((it) => ({ id: it.id, ...parseJsonSafe_(it.data_json, {}) }));
+    customMasters[cm.master_code] = {
+      id: cm.id,
+      code: cm.master_code,
+      name: cm.master_name,
+      description: cm.description,
+      columns: parseJsonSafe_(cm.columns_json, ["Nama"]),
+      is_system: Boolean(Number(cm.is_system)),
+      items,
+    };
+  });
+  const regUsersCount = sheetAll_(SHEETS.USERS).filter((usr) => usr.role_code === "USER").length;
+  const res = {
+    prodi,
+    kaprodi,
+    dosen,
+    pejabat,
+    custom_masters: customMasters,
+    registered_users_count: regUsersCount,
+  };
+  cachePutJson_("fitk_masters_pub_v1", res, 120);
+  return res;
+}
+
+function getActiveLettersCachedGas_() {
+  const cached = cacheGetJson_("fitk_letters_pub_v1");
+  if (cached) return cached;
+  const letters = hydrateLetters_(true);
+  cachePutJson_("fitk_letters_pub_v1", letters, 120);
+  return letters;
+}
+
+function bulkImportUsersInternal_(rowsIn, actorEmail, actorRole) {
+  const prodiList = sheetAll_(SHEETS.MASTER_PRODI);
+  const prodiLookup = {};
+  prodiList.forEach((pr) => {
+    prodiLookup[String(pr.id)] = pr.id;
+    if (pr.singkatan) prodiLookup[String(pr.singkatan).trim().toUpperCase()] = pr.id;
+    prodiLookup[String(pr.nama_prodi || "").trim().toUpperCase()] = pr.id;
+    prodiLookup[String(pr.nama_lengkap_upper || "").trim().toUpperCase()] = pr.id;
+    prodiLookup[`${pr.jenjang || ""} - ${pr.nama_prodi || ""}`.trim().toUpperCase()] = pr.id;
+  });
+
+  const existingUsers = sheetAll_(SHEETS.USERS);
+  const seenEmails = new Set(existingUsers.map((x) => String(x.email || "").trim().toLowerCase()));
+  const seenNims = new Set(existingUsers.map((x) => String(x.nim_nip || "").trim().toLowerCase()).filter(Boolean));
+
+  const batch = [];
+  const skipped = [];
+  const rowStatuses = [];
+  const tsNow = nowStr_();
+
+  (rowsIn || []).forEach((rawR, idx) => {
+    const nm = String(rawR.nama_lengkap || rawR["Nama Lengkap"] || "").trim().toUpperCase();
+    const nimV = String(rawR.nim_nip || rawR["NIM / NIP"] || rawR["NIM/NIP"] || "").trim();
+    const em = String(rawR.email || rawR.Email || "").trim().toLowerCase();
+    const pw = String(rawR.password || rawR.Password || "fitk2026").trim() || "fitk2026";
+    let rc = String(rawR.role_code || rawR.Role || "USER").trim().toUpperCase();
+    if (!["SUPERADMIN", "VERIFIER_AKADEMIK", "VERIFIER_PRODI", "DOSEN", "USER"].includes(rc)) rc = "USER";
+    const pRaw = String(rawR.prodi_id || rawR.prodi_kode || rawR.prodi || rawR.Prodi || "").trim();
+    const pid = prodiLookup[pRaw.toUpperCase()] || prodiLookup[pRaw] || "";
+    const stRaw = String(rawR.status || rawR.Status || "ACTIVE").trim().toUpperCase();
+    const st = ["ACTIVE", "PENDING", "INACTIVE"].includes(stRaw) ? stRaw : "ACTIVE";
+    const hp = String(rawR.no_hp || rawR["No HP"] || "").trim();
+
+    if (!nm || !em) {
+      skipped.push(`Baris ${idx + 1}: Nama atau Email kosong`);
+      rowStatuses.push("LEWAT - DATA KOSONG");
+      return;
+    }
+    if (seenEmails.has(em) || (nimV && seenNims.has(nimV.toLowerCase()))) {
+      skipped.push(`Baris ${idx + 1} (${em}): NIM/NIP atau Email duplikat`);
+      rowStatuses.push("LEWAT - DUPLIKAT");
+      return;
+    }
+    seenEmails.add(em);
+    if (nimV) seenNims.add(nimV.toLowerCase());
+    const { salt, hash } = hashPassword_(pw);
+    batch.push({
+      nim_nip: nimV,
+      nama_lengkap: nm,
+      email: em,
+      password_salt: salt,
+      password_hash: hash,
+      no_hp: hp,
+      prodi_id: pid,
+      role_code: rc,
+      status: st,
+      created_at: tsNow,
+    });
+    rowStatuses.push(`OK - ${st}`);
+  });
+
+  if (batch.length > 0) {
+    sheetAppendBatch_(SHEETS.USERS, batch);
+    invalidatePublicCaches_();
+  }
+  logAudit_(actorEmail, actorRole, "BULK_IMPORT_USERS", `inserted=${batch.length}`, `skipped=${skipped.length}`);
+  return {
+    inserted: batch.length,
+    skipped: skipped.length,
+    skipped_samples: skipped.slice(0, 10),
+    rowStatuses,
+    message: `Berhasil mengimpor ${batch.length} pengguna (${skipped.length} dilewati/duplikat).`,
+  };
+}
+
 function handleApiRequest_(method, path, query, body, token) {
   const baseUrl = getBaseWebAppUrl_();
+  const portalUrl = getPortalBaseUrl_();
 
   // --- AUTH ---
   if (path === "/api/auth/login" && method === "POST") return handleLogin_(body);
   if (path === "/api/auth/register" && method === "POST") return handleRegister_(body);
-  if (path === "/api/auth/forgot-password" && method === "POST") return handleForgotPassword_(body, baseUrl);
+  if (path === "/api/auth/forgot-password" && method === "POST") return handleForgotPassword_(body, portalUrl);
   if (path === "/api/auth/reset-password" && method === "POST") return handleResetPassword_(body);
 
   if (path === "/api/auth/me" && method === "GET") {
@@ -200,41 +321,21 @@ function handleApiRequest_(method, path, query, body, token) {
     return { status: 200, data: { user: u } };
   }
 
-  // --- PUBLIC MASTERS & CATALOG ---
-  if (path === "/api/masters/public" && method === "GET") {
-    const prodi = sheetAll_(SHEETS.MASTER_PRODI).filter((p) => p.status === "Aktif");
-    const kaprodi = sheetAll_(SHEETS.MASTER_KAPRODI).filter((k) => k.status === "Aktif");
-    const dosen = sheetAll_(SHEETS.MASTER_DOSEN);
-    const pejabat = sheetAll_(SHEETS.MASTER_PEJABAT);
-    const cmRows = sheetAll_(SHEETS.CUSTOM_MASTERS);
-    const cmItemsAll = sheetAll_(SHEETS.CUSTOM_MASTER_ITEMS);
-    const customMasters = {};
-    cmRows.forEach((cm) => {
-      const items = cmItemsAll
-        .filter((it) => Number(it.master_id) === Number(cm.id) && Number(it.is_active) === 1)
-        .map((it) => ({ id: it.id, ...parseJsonSafe_(it.data_json, {}) }));
-      customMasters[cm.master_code] = {
-        id: cm.id,
-        code: cm.master_code,
-        name: cm.master_name,
-        description: cm.description,
-        columns: parseJsonSafe_(cm.columns_json, ["Nama"]),
-        is_system: Boolean(Number(cm.is_system)),
-        items,
-      };
-    });
-    const regUsersCount = sheetAll_(SHEETS.USERS).filter((usr) => usr.role_code === "USER").length;
+  // --- PUBLIC BOOTSTRAP, MASTERS & CATALOG ---
+  if (path === "/api/bootstrap" && method === "GET") {
+    const pub = buildMastersPublicGas_();
     return {
       status: 200,
       data: {
-        prodi,
-        kaprodi,
-        dosen,
-        pejabat,
-        custom_masters: customMasters,
-        registered_users_count: regUsersCount,
+        ...pub,
+        letters: getActiveLettersCachedGas_(),
+        settings: { portal_base_url: portalUrl },
       },
     };
+  }
+
+  if (path === "/api/masters/public" && method === "GET") {
+    return { status: 200, data: buildMastersPublicGas_() };
   }
 
   if (path === "/api/masters/wilayah" && method === "GET") {
@@ -274,7 +375,7 @@ function handleApiRequest_(method, path, query, body, token) {
   }
 
   if (path === "/api/letters" && method === "GET") {
-    return { status: 200, data: { letters: hydrateLetters_(true) } };
+    return { status: 200, data: { letters: getActiveLettersCachedGas_() } };
   }
 
   if (path === "/api/public/tracking" && method === "GET") {
@@ -594,7 +695,7 @@ function handleApiRequest_(method, path, query, body, token) {
 
   // --- VERIFIER ---
   if (path === "/api/verifier/queue" && method === "GET") {
-    if (!["SUPERADMIN", "VERIFIER_AKADEMIK", "VERIFIER_PRODI"].includes(u.role_code)) {
+    if (!["SUPERADMIN", "VERIFIER_AKADEMIK", "VERIFIER_PRODI", "DOSEN"].includes(u.role_code)) {
       return { status: 403, data: { error: "Akses ditolak." } };
     }
     const ltById = {};
@@ -605,6 +706,10 @@ function handleApiRequest_(method, path, query, body, token) {
     if (u.role_code === "VERIFIER_AKADEMIK") rows = rows.filter((s) => s.verifier_type === "AKADEMIK");
     else if (u.role_code === "VERIFIER_PRODI") {
       rows = rows.filter((s) => s.verifier_type === "PRODI" && Number(s.assigned_prodi_id) === Number(u.prodi_id || -1));
+    } else if (u.role_code === "DOSEN" && u.prodi_id) {
+      rows = rows.filter(
+        (s) => Number(s.assigned_prodi_id) === Number(u.prodi_id) || Number(s.prodi_id) === Number(u.prodi_id)
+      );
     }
     rows.sort((a, b) => {
       const pa = a.status_surat === "Menunggu Verifikasi" ? 0 : 1;
@@ -624,8 +729,55 @@ function handleApiRequest_(method, path, query, body, token) {
     return { status: 200, data: { queue: out } };
   }
 
+  if (path === "/api/verifier/users" && method === "GET") {
+    if (!["SUPERADMIN", "VERIFIER_AKADEMIK"].includes(u.role_code)) {
+      return { status: 403, data: { error: "Khusus Superadmin atau Verifikator Akademik." } };
+    }
+    const allU = sheetAll_(SHEETS.USERS).filter((x) => x.role_code === "USER");
+    const sorted = allU.slice().sort((a, b) => {
+      const pa = a.status === "PENDING" ? 0 : 1;
+      const pb = b.status === "PENDING" ? 0 : 1;
+      if (pa !== pb) return pa - pb;
+      return Number(b.id) - Number(a.id);
+    });
+    const pendingCnt = allU.filter((x) => x.status === "PENDING").length;
+    return { status: 200, data: { users: enrichUsersBatch_(sorted.slice(0, 250)), pending_count: pendingCnt } };
+  }
+
+  if (path === "/api/verifier/users/decide" && method === "POST") {
+    if (!["SUPERADMIN", "VERIFIER_AKADEMIK"].includes(u.role_code)) {
+      return { status: 403, data: { error: "Hanya Superadmin atau Verifikator Tim Akademik yang dapat memverifikasi akun pendaftar." } };
+    }
+    const targetId = Number(body.user_id);
+    const decision = String(body.decision || "APPROVE").toUpperCase();
+    const targetU = sheetAll_(SHEETS.USERS).find((x) => Number(x.id) === targetId);
+    if (!targetU) return { status: 404, data: { error: "Pengguna tidak ditemukan." } };
+    const newStatus = decision === "APPROVE" ? "ACTIVE" : "INACTIVE";
+    sheetUpdateBy_(SHEETS.USERS, "id", targetId, { status: newStatus });
+    invalidatePublicCaches_();
+    if (newStatus === "ACTIVE") {
+      sendEmailAndLog_(
+        targetU.email,
+        "[Persuratan FITK] Akun Anda Telah Diverifikasi & Aktif",
+        `Yth. ${targetU.nama_lengkap},\n\nAkun mahasiswa Anda telah diverifikasi oleh ${u.nama_lengkap}.\nSilakan login melalui:\n${portalUrl}/?page=login\n\nEmail: ${targetU.email}\nNIM/NIP: ${targetU.nim_nip}\n`,
+        "Verifikasi_Akun",
+        ""
+      );
+    } else {
+      sendEmailAndLog_(
+        targetU.email,
+        "[Persuratan FITK] Pendaftaran Akun Ditolak / Dinonaktifkan",
+        `Yth. ${targetU.nama_lengkap},\n\nPendaftaran akun Anda belum disetujui. Alasan: ${body.catatan || "-"}.\n`,
+        "Verifikasi_Akun",
+        ""
+      );
+    }
+    logAudit_(u.email, u.role_code, `USER_VERIFY_${decision}`, targetU.email, newStatus);
+    return { status: 200, data: { message: `Akun ${targetU.nama_lengkap} diubah ke status ${newStatus}.` } };
+  }
+
   if (path === "/api/verifier/decide" && method === "POST") {
-    if (!["SUPERADMIN", "VERIFIER_AKADEMIK", "VERIFIER_PRODI"].includes(u.role_code)) {
+    if (!["SUPERADMIN", "VERIFIER_AKADEMIK", "VERIFIER_PRODI", "DOSEN"].includes(u.role_code)) {
       return { status: 403, data: { error: "Anda tidak memiliki izin verifikasi." } };
     }
     const noAj = String(body.nomor_ajuan || "").trim();
@@ -638,6 +790,14 @@ function handleApiRequest_(method, path, query, body, token) {
     if (!sub) return { status: 404, data: { error: "Pengajuan tidak ditemukan." } };
     if (u.role_code === "VERIFIER_PRODI" && Number(sub.assigned_prodi_id) !== Number(u.prodi_id)) {
       return { status: 403, data: { error: "Pengajuan ini bukan milik Program Studi Anda." } };
+    }
+    if (
+      u.role_code === "DOSEN" &&
+      u.prodi_id &&
+      Number(sub.assigned_prodi_id) !== Number(u.prodi_id) &&
+      Number(sub.prodi_id) !== Number(u.prodi_id)
+    ) {
+      return { status: 403, data: { error: "Pengajuan ini bukan milik Program Studi binaan Anda." } };
     }
     if ((decision === "Revisi" || decision === "Ditolak") && !catatan) {
       return { status: 400, data: { error: `Catatan wajib diisi jika status ${decision}.` } };
@@ -688,18 +848,60 @@ function handleApiRequest_(method, path, query, body, token) {
     }
 
     if (path === "/api/admin/stats" && method === "GET") {
-      const indukList = sheetAll_(SHEETS.NOMOR_INDUK_SURAT).slice().sort((a, b) => Number(b.nomor_urut) - Number(a.nomor_urut));
-      const lastInduk = indukList.length ? Number(indukList[0].nomor_urut) : 227;
+      const indukList = sheetAll_(SHEETS.NOMOR_INDUK_SURAT).slice().sort((a, b) => Number(b.id) - Number(a.id));
+      const rawLast = getSetting_("nomor_induk_last", "");
+      const lastInduk = rawLast !== "" ? Number(rawLast) : indukList.length ? Math.max(...indukList.map((n) => Number(n.nomor_urut || 0))) : 227;
       const subs = sheetAll_(SHEETS.SUBMISSIONS);
+      const allUsers = sheetAll_(SHEETS.USERS);
       return {
         status: 200,
         data: {
           total_letters: sheetAll_(SHEETS.LETTER_TYPES).length,
-          total_users: sheetAll_(SHEETS.USERS).length,
+          total_users: allUsers.length,
+          pending_users_count: allUsers.filter((x) => x.status === "PENDING").length,
           total_submissions: subs.length,
           pending_count: subs.filter((s) => s.status_surat === "Menunggu Verifikasi").length,
           last_nomor_induk: lastInduk,
+          portal_base_url: portalUrl,
           nomor_induk_list: indukList.slice(0, 30),
+        },
+      };
+    }
+
+    if (path === "/api/admin/settings" && method === "GET") {
+      const indukList = sheetAll_(SHEETS.NOMOR_INDUK_SURAT);
+      const rawLast = getSetting_("nomor_induk_last", "");
+      const lastInduk = rawLast !== "" ? Number(rawLast) : indukList.length ? Math.max(...indukList.map((n) => Number(n.nomor_urut || 0))) : 227;
+      return {
+        status: 200,
+        data: {
+          settings: {
+            portal_base_url: portalUrl,
+            nomor_induk_last: lastInduk,
+          },
+        },
+      };
+    }
+
+    if (path === "/api/admin/settings" && method === "PUT") {
+      if (body.portal_base_url !== undefined) {
+        const purl = String(body.portal_base_url || "https://surat-mahasiswa-fitk.pages.dev").trim().replace(/\/$/, "");
+        setSetting_("portal_base_url", purl);
+      }
+      if (body.nomor_induk_last !== undefined && body.nomor_induk_last !== "") {
+        const nLast = Math.max(0, Number(body.nomor_induk_last || 0));
+        setSetting_("nomor_induk_last", String(nLast));
+      }
+      logAudit_(u.email, u.role_code, "UPDATE_SETTINGS", "APP_SETTINGS", JSON.stringify(body));
+      const newLast = Number(getSetting_("nomor_induk_last", "227") || 227);
+      return {
+        status: 200,
+        data: {
+          message: "Pengaturan sistem berhasil disimpan.",
+          settings: {
+            portal_base_url: getPortalBaseUrl_(),
+            nomor_induk_last: newLast,
+          },
         },
       };
     }
@@ -727,46 +929,179 @@ function handleApiRequest_(method, path, query, body, token) {
     }
 
     if (path === "/api/admin/users" && method === "GET") {
-      const users = sheetAll_(SHEETS.USERS).reverse().map(enrichUserRow_);
+      ensureDosenRoleExists_();
+      const qTxt = String(query.q || "").trim().toLowerCase();
+      const fProdi = String(query.prodi_id || "").trim();
+      const fRole = String(query.role_code || "").trim();
+      const fStatus = String(query.status || "").trim();
+      const page = Math.max(1, Number(query.page || 1));
+      const psizeRaw = String(query.page_size || "50");
+      const pageSize = psizeRaw === "0" || psizeRaw === "all" ? 5000 : Math.max(10, Math.min(200, Number(psizeRaw || 50)));
+
+      const allRaw = sheetAll_(SHEETS.USERS);
+      const prodiCounts = {};
+      const roleCounts = {};
+      let pendingCnt = 0;
+      allRaw.forEach((usr) => {
+        if (usr.status === "PENDING") pendingCnt += 1;
+        if (usr.prodi_id) {
+          const k = String(usr.prodi_id);
+          prodiCounts[k] = (prodiCounts[k] || 0) + 1;
+        }
+        roleCounts[usr.role_code] = (roleCounts[usr.role_code] || 0) + 1;
+      });
+
+      const filtered = allRaw
+        .filter((usr) => {
+          if (fProdi && String(usr.prodi_id) !== fProdi) return false;
+          if (fRole && String(usr.role_code) !== fRole) return false;
+          if (fStatus && String(usr.status) !== fStatus) return false;
+          if (qTxt) {
+            const hay = `${usr.nama_lengkap} ${usr.email} ${usr.nim_nip}`.toLowerCase();
+            if (!hay.includes(qTxt)) return false;
+          }
+          return true;
+        })
+        .sort((a, b) => {
+          const pa = a.status === "PENDING" ? 0 : 1;
+          const pb = b.status === "PENDING" ? 0 : 1;
+          if (pa !== pb) return pa - pb;
+          return Number(b.id) - Number(a.id);
+        });
+
+      const slice = filtered.slice((page - 1) * pageSize, page * pageSize);
+      const users = enrichUsersBatch_(slice);
       const roles = sheetAll_(SHEETS.ROLES);
-      return { status: 200, data: { users, roles } };
+      return {
+        status: 200,
+        data: {
+          users,
+          total: filtered.length,
+          total_all: allRaw.length,
+          pending_count: pendingCnt,
+          prodi_counts: prodiCounts,
+          role_counts: roleCounts,
+          page,
+          page_size: pageSize,
+          roles,
+        },
+      };
     }
 
     if (path === "/api/admin/users" && method === "POST") {
       const email = String(body.email || "").trim().toLowerCase();
-      const nama = String(body.nama_lengkap || "").trim();
+      const nama = String(body.nama_lengkap || "").trim().toUpperCase();
+      const nim = String(body.nim_nip || "").trim();
       if (!nama || !email) return { status: 400, data: { error: "Nama dan email wajib diisi." } };
-      if (sheetAll_(SHEETS.USERS).some((x) => String(x.email).toLowerCase() === email)) {
-        return { status: 400, data: { error: "Email sudah digunakan." } };
+      const allUsers = sheetAll_(SHEETS.USERS);
+      if (
+        allUsers.some(
+          (x) =>
+            String(x.email).toLowerCase() === email ||
+            (nim && String(x.nim_nip || "").trim().toLowerCase() === nim.toLowerCase())
+        )
+      ) {
+        return { status: 400, data: { error: "Email atau NIM/NIP sudah digunakan akun lain." } };
       }
       const { salt, hash } = hashPassword_(String(body.password || "fitk2026"));
       sheetAppend_(SHEETS.USERS, {
-        nim_nip: String(body.nim_nip || "").trim(),
+        nim_nip: nim,
         nama_lengkap: nama,
         email,
         password_salt: salt,
         password_hash: hash,
         no_hp: String(body.no_hp || ""),
         prodi_id: body.prodi_id || "",
-        role_code: body.role_code || "USER",
-        status: "ACTIVE",
+        role_code: String(body.role_code || "USER").toUpperCase(),
+        status: String(body.status || "ACTIVE").toUpperCase(),
         created_at: nowStr_(),
       });
+      invalidatePublicCaches_();
       logAudit_(u.email, u.role_code, "CREATE_USER", email, body.role_code || "USER");
       return { status: 201, data: { message: "Pengguna berhasil dibuat." } };
     }
 
+    if (path === "/api/admin/users/bulk-import" && method === "POST") {
+      const rowsIn = body.rows || [];
+      if (!Array.isArray(rowsIn) || rowsIn.length === 0) {
+        return { status: 400, data: { error: "Tidak ada baris data pengguna untuk diimpor." } };
+      }
+      const lock = LockService.getScriptLock();
+      lock.waitLock(25000);
+      try {
+        const res = bulkImportUsersInternal_(rowsIn, u.email, u.role_code);
+        return { status: 201, data: res };
+      } finally {
+        lock.releaseLock();
+      }
+    }
+
+    if (path === "/api/admin/users/bulk-action" && method === "POST") {
+      const act = String(body.action || "").toUpperCase();
+      const ids = (body.user_ids || []).map((x) => Number(x)).filter((n) => n > 0 && n !== Number(u.id));
+      if (!ids.length) return { status: 400, data: { error: "Pilih minimal satu akun selain akun Anda sendiri." } };
+      if (act === "VERIFY") {
+        ids.forEach((uidI) => sheetUpdateBy_(SHEETS.USERS, "id", uidI, { status: "ACTIVE" }));
+        invalidatePublicCaches_();
+        return { status: 200, data: { message: `${ids.length} akun telah diverifikasi (ACTIVE).` } };
+      }
+      if (act === "RESET_PASSWORD") {
+        const newPwd = String(body.new_password || "fitk2026").trim() || "fitk2026";
+        ids.forEach((uidI) => {
+          const { salt, hash } = hashPassword_(newPwd);
+          sheetUpdateBy_(SHEETS.USERS, "id", uidI, { password_salt: salt, password_hash: hash });
+        });
+        return { status: 200, data: { message: `Password untuk ${ids.length} akun direset.` } };
+      }
+      if (act === "DELETE") {
+        ids.forEach((uidI) => {
+          sheetDeleteBy_(SHEETS.SESSIONS, "user_id", uidI);
+          sheetDeleteBy_(SHEETS.USERS, "id", uidI);
+        });
+        invalidatePublicCaches_();
+        logAudit_(u.email, u.role_code, "BULK_DELETE_USERS", ids.join(","), `count=${ids.length}`);
+        return { status: 200, data: { message: `${ids.length} akun berhasil dihapus.` } };
+      }
+      return { status: 400, data: { error: `Aksi bulk '${act}' tidak dikenal.` } };
+    }
+
     const mUid = path.match(/^\/api\/admin\/users\/(\d+)$/);
     if (mUid && method === "PUT") {
-      sheetUpdateBy_(SHEETS.USERS, "id", Number(mUid[1]), {
-        nama_lengkap: body.nama_lengkap,
-        nim_nip: body.nim_nip || "",
+      const uid = Number(mUid[1]);
+      const namaUp = String(body.nama_lengkap || "").trim().toUpperCase();
+      const nimUp = String(body.nim_nip || "").trim();
+      const emailUp = String(body.email || "").trim().toLowerCase();
+      const dup = sheetAll_(SHEETS.USERS).find(
+        (x) =>
+          Number(x.id) !== uid &&
+          ((emailUp && String(x.email).toLowerCase() === emailUp) ||
+            (nimUp && String(x.nim_nip || "").trim().toLowerCase() === nimUp.toLowerCase()))
+      );
+      if (dup) return { status: 400, data: { error: "Email atau NIM/NIP sudah digunakan akun lain." } };
+      const patch = {
+        nama_lengkap: namaUp,
+        nim_nip: nimUp,
         role_code: body.role_code || "USER",
         prodi_id: body.prodi_id || "",
         status: body.status || "ACTIVE",
-      });
-      logAudit_(u.email, u.role_code, "UPDATE_USER", mUid[1], `Role=${body.role_code}`);
+      };
+      if (emailUp) patch.email = emailUp;
+      sheetUpdateBy_(SHEETS.USERS, "id", uid, patch);
+      invalidatePublicCaches_();
+      logAudit_(u.email, u.role_code, "UPDATE_USER", String(uid), `Role=${body.role_code}`);
       return { status: 200, data: { message: "Data pengguna diperbarui." } };
+    }
+
+    if (mUid && method === "DELETE") {
+      const uid = Number(mUid[1]);
+      if (uid === Number(u.id)) {
+        return { status: 400, data: { error: "Tidak dapat menghapus akun yang sedang login." } };
+      }
+      sheetDeleteBy_(SHEETS.SESSIONS, "user_id", uid);
+      sheetDeleteBy_(SHEETS.USERS, "id", uid);
+      invalidatePublicCaches_();
+      logAudit_(u.email, u.role_code, "DELETE_USER", String(uid), "Deleted");
+      return { status: 200, data: { message: "Pengguna berhasil dihapus." } };
     }
 
     const mReset = path.match(/^\/api\/admin\/users\/(\d+)\/reset-password$/);
@@ -812,6 +1147,7 @@ function handleApiRequest_(method, path, query, body, token) {
         is_system: 0,
         created_at: nowStr_(),
       });
+      invalidatePublicCaches_();
       return { status: 201, data: { message: `Custom Master '${mn}' (${mc}) berhasil dibuat.` } };
     }
 
@@ -823,12 +1159,14 @@ function handleApiRequest_(method, path, query, body, token) {
         is_active: 1,
         sort_order: 0,
       });
+      invalidatePublicCaches_();
       return { status: 201, data: { message: "Data master ditambahkan." } };
     }
 
     const mCmiDel = path.match(/^\/api\/admin\/custom-masters\/items\/(\d+)$/);
     if (mCmiDel && method === "DELETE") {
       sheetDeleteBy_(SHEETS.CUSTOM_MASTER_ITEMS, "id", Number(mCmiDel[1]));
+      invalidatePublicCaches_();
       return { status: 200, data: { message: "Item master dihapus." } };
     }
 
@@ -846,6 +1184,7 @@ function handleApiRequest_(method, path, query, body, token) {
         verifier_user_id: body.verifier_user_id || "",
         status: "Aktif",
       });
+      invalidatePublicCaches_();
       return { status: 201, data: { message: "Prodi ditambahkan." } };
     }
 
@@ -857,6 +1196,7 @@ function handleApiRequest_(method, path, query, body, token) {
         email: body.email || "",
         status: "Aktif",
       });
+      invalidatePublicCaches_();
       return { status: 201, data: { message: "Kaprodi ditambahkan." } };
     }
 
@@ -867,6 +1207,7 @@ function handleApiRequest_(method, path, query, body, token) {
         kategori: body.kategori || "Dosen",
         jenis_kepegawaian: body.jenis_kepegawaian || "Dosen FITK",
       });
+      invalidatePublicCaches_();
       return { status: 201, data: { message: "Dosen ditambahkan." } };
     }
 
@@ -945,6 +1286,7 @@ function handleApiRequest_(method, path, query, body, token) {
         updated_at: nowStr_(),
       });
       saveLetterFields_(created.id, body.fields || []);
+      invalidatePublicCaches_();
       logAudit_(u.email, u.role_code, "CREATE_LETTER_TYPE", kode, nama);
       return { status: 201, data: { id: created.id, message: `Jenis surat '${nama}' berhasil dibuat!` } };
     }
@@ -990,6 +1332,7 @@ function handleApiRequest_(method, path, query, body, token) {
         sheetDeleteBy_(SHEETS.FORM_FIELDS, "letter_id", lid);
         saveLetterFields_(lid, body.fields);
       }
+      invalidatePublicCaches_();
       logAudit_(u.email, u.role_code, "UPDATE_LETTER_TYPE", String(lid), body.nama_surat || "");
       return { status: 200, data: { message: "Konfigurasi surat & form berhasil disimpan!" } };
     }

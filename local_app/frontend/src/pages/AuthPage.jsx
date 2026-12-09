@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { KeyRound, LogIn, ShieldCheck, UserPlus } from "lucide-react";
+import { Eye, EyeOff, KeyRound, LogIn, ShieldCheck, UserPlus } from "lucide-react";
 import { useApp } from "../context/AppContext";
 import { apiRequest, setAuthToken } from "../lib/api";
 import Card from "../components/ui/Card";
@@ -9,7 +9,9 @@ import { FadeUp } from "../components/ui/Motion";
 
 export default function AuthPage({ initialMode = "login" }) {
   const { masters, route, setUser, navigate, toast, refreshOutboxCount, setOutboxOpen } = useApp();
-  const [mode, setMode] = useState(initialMode); // login | register | forgot | reset
+  const [mode, setMode] = useState(
+    route.token ? "reset" : initialMode
+  ); // login | register | forgot | reset
   const [loginForm, setLoginForm] = useState({ email: "", password: "" });
   const [regForm, setRegForm] = useState({
     nama_lengkap: "",
@@ -20,10 +22,11 @@ export default function AuthPage({ initialMode = "login" }) {
   });
   const [forgotEmail, setForgotEmail] = useState("");
   const [resetForm, setResetForm] = useState({ token: route.token || "", new_password: "" });
+  const [showPwd, setShowPwd] = useState({ login: false, reg: false, reset: false });
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    if (route.page === "reset-password") {
+    if (route.page === "reset-password" || (route.page === "login" && route.token)) {
       setMode("reset");
       setResetForm((p) => ({ ...p, token: route.token || p.token }));
     } else if (route.page === "login") {
@@ -42,7 +45,7 @@ export default function AuthPage({ initialMode = "login" }) {
       setUser(res.user);
       toast(`Selamat datang, ${res.user.nama_lengkap}!`);
       if (res.user.role_code === "SUPERADMIN") navigate("admin");
-      else if (["VERIFIER_AKADEMIK", "VERIFIER_PRODI"].includes(res.user.role_code))
+      else if (["VERIFIER_AKADEMIK", "VERIFIER_PRODI", "DOSEN"].includes(res.user.role_code))
         navigate("verifier");
       else navigate("home");
     } catch (err) {
@@ -58,7 +61,11 @@ export default function AuthPage({ initialMode = "login" }) {
     try {
       const res = await apiRequest("/api/auth/register", {
         method: "POST",
-        body: { ...regForm, prodi_id: regForm.prodi_id ? parseInt(regForm.prodi_id, 10) : null },
+        body: {
+          ...regForm,
+          nama_lengkap: String(regForm.nama_lengkap || "").toUpperCase(),
+          prodi_id: regForm.prodi_id ? parseInt(regForm.prodi_id, 10) : null,
+        },
       });
       toast(res.message);
       await refreshOutboxCount();
@@ -81,7 +88,9 @@ export default function AuthPage({ initialMode = "login" }) {
       });
       toast(res.message);
       await refreshOutboxCount();
-      setOutboxOpen(true);
+      if (!import.meta.env.VITE_GAS_WEBAPP_URL) {
+        setOutboxOpen(true);
+      }
       setMode("reset");
     } catch (err) {
       toast(err.message, "err");
@@ -154,13 +163,24 @@ export default function AuthPage({ initialMode = "login" }) {
                   />
                 </FieldLabel>
                 <FieldLabel label="Password" required>
-                  <Input
-                    type="password"
-                    value={loginForm.password}
-                    onChange={(e) => setLoginForm((p) => ({ ...p, password: e.target.value }))}
-                    placeholder="Masukkan password"
-                    required
-                  />
+                  <div className="relative">
+                    <Input
+                      type={showPwd.login ? "text" : "password"}
+                      value={loginForm.password}
+                      onChange={(e) => setLoginForm((p) => ({ ...p, password: e.target.value }))}
+                      placeholder="Masukkan password"
+                      className="pr-10"
+                      required
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPwd((p) => ({ ...p, login: !p.login }))}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                      aria-label="Lihat atau sembunyikan password"
+                    >
+                      {showPwd.login ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
                 </FieldLabel>
                 <div className="flex items-center justify-between pt-2">
                   <button
@@ -170,7 +190,7 @@ export default function AuthPage({ initialMode = "login" }) {
                   >
                     Lupa password?
                   </button>
-                  <Button type="submit" disabled={loading}>
+                  <Button type="submit" loading={loading}>
                     {loading ? "Memeriksa..." : "Masuk Aplikasi"}
                   </Button>
                 </div>
@@ -179,11 +199,16 @@ export default function AuthPage({ initialMode = "login" }) {
 
             {mode === "register" && (
               <form onSubmit={handleRegister} className="space-y-4">
+                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
+                  Pendaftaran akun manual akan diverifikasi terlebih dahulu oleh <b>Superadmin</b> atau <b>Verifikator Tim Akademik</b> sebelum akun aktif untuk login.
+                </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  <FieldLabel label="Nama Lengkap" required>
+                  <FieldLabel label="Nama Lengkap (Otomatis Kapital)" required>
                     <Input
                       value={regForm.nama_lengkap}
-                      onChange={(e) => setRegForm((p) => ({ ...p, nama_lengkap: e.target.value }))}
+                      onChange={(e) =>
+                        setRegForm((p) => ({ ...p, nama_lengkap: e.target.value.toUpperCase() }))
+                      }
                       placeholder="SITI RAHMAWATI"
                       required
                     />
@@ -191,7 +216,7 @@ export default function AuthPage({ initialMode = "login" }) {
                   <FieldLabel label="NIM / NIP" required>
                     <Input
                       value={regForm.nim_nip}
-                      onChange={(e) => setRegForm((p) => ({ ...p, nim_nip: e.target.value }))}
+                      onChange={(e) => setRegForm((p) => ({ ...p, nim_nip: e.target.value.trim() }))}
                       placeholder="1122018300001"
                       required
                     />
@@ -213,24 +238,36 @@ export default function AuthPage({ initialMode = "login" }) {
                       <option value="">-- Pilih Program Studi --</option>
                       {(masters.prodi || []).map((p) => (
                         <option key={p.id} value={p.id}>
-                          {p.jenjang} - {p.nama_prodi}
+                          {[p.jenjang, p.nama_prodi].filter(Boolean).join(" - ")}
                         </option>
                       ))}
                     </Select>
                   </FieldLabel>
                 </div>
                 <FieldLabel label="Password Baru (minimal 6 karakter)" required>
-                  <Input
-                    type="password"
-                    minLength={6}
-                    value={regForm.password}
-                    onChange={(e) => setRegForm((p) => ({ ...p, password: e.target.value }))}
-                    required
-                  />
+                  <div className="relative">
+                    <Input
+                      type={showPwd.reg ? "text" : "password"}
+                      minLength={6}
+                      value={regForm.password}
+                      onChange={(e) => setRegForm((p) => ({ ...p, password: e.target.value }))}
+                      className="pr-10"
+                      placeholder="Minimal 6 karakter"
+                      required
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPwd((p) => ({ ...p, reg: !p.reg }))}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                      aria-label="Lihat atau sembunyikan password"
+                    >
+                      {showPwd.reg ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
                 </FieldLabel>
                 <div className="flex justify-end">
-                  <Button type="submit" disabled={loading}>
-                    Daftar Akun Baru
+                  <Button type="submit" loading={loading}>
+                    {loading ? "Mendaftarkan..." : "Daftar Akun Baru"}
                   </Button>
                 </div>
               </form>
@@ -254,8 +291,8 @@ export default function AuthPage({ initialMode = "login" }) {
                   <Button type="button" variant="outline" onClick={() => setMode("reset")}>
                     Sudah punya token?
                   </Button>
-                  <Button type="submit" disabled={loading}>
-                    Kirim Token Reset
+                  <Button type="submit" loading={loading}>
+                    {loading ? "Mengirim..." : "Kirim Token Reset"}
                   </Button>
                 </div>
               </form>
@@ -267,22 +304,33 @@ export default function AuthPage({ initialMode = "login" }) {
                   <Input
                     value={resetForm.token}
                     onChange={(e) => setResetForm((p) => ({ ...p, token: e.target.value }))}
-                    placeholder="Tempel token dari Email Outbox"
+                    placeholder="Tempel token dari email reset password"
                     required
                   />
                 </FieldLabel>
                 <FieldLabel label="Password Baru (minimal 6 karakter)" required>
-                  <Input
-                    type="password"
-                    minLength={6}
-                    value={resetForm.new_password}
-                    onChange={(e) => setResetForm((p) => ({ ...p, new_password: e.target.value }))}
-                    required
-                  />
+                  <div className="relative">
+                    <Input
+                      type={showPwd.reset ? "text" : "password"}
+                      minLength={6}
+                      value={resetForm.new_password}
+                      onChange={(e) => setResetForm((p) => ({ ...p, new_password: e.target.value }))}
+                      className="pr-10"
+                      required
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPwd((p) => ({ ...p, reset: !p.reset }))}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                      aria-label="Lihat atau sembunyikan password"
+                    >
+                      {showPwd.reset ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
                 </FieldLabel>
                 <div className="flex justify-end">
-                  <Button type="submit" disabled={loading}>
-                    Simpan Password Baru
+                  <Button type="submit" loading={loading}>
+                    {loading ? "Menyimpan..." : "Simpan Password Baru"}
                   </Button>
                 </div>
               </form>

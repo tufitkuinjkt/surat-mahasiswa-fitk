@@ -2,23 +2,41 @@
  * Otentikasi, Session Management, & Reset Password (Google Apps Script)
  */
 
-function enrichUserRow_(uRow) {
-  if (!uRow) return null;
+function enrichUsersBatch_(usersList) {
   const prodiList = sheetAll_(SHEETS.MASTER_PRODI);
   const rolesList = sheetAll_(SHEETS.ROLES);
-  const p = prodiList.find((x) => Number(x.id) === Number(uRow.prodi_id));
-  const r = rolesList.find((x) => x.role_code === uRow.role_code);
-  const out = {};
-  Object.keys(uRow).forEach((k) => {
-    if (!["_rowIndex", "password_hash", "password_salt"].includes(k)) {
-      out[k] = uRow[k];
-    }
+  const prodiMap = {};
+  prodiList.forEach((p) => {
+    prodiMap[Number(p.id)] = p;
   });
-  out.nama_prodi = p ? p.nama_prodi : "";
-  out.prodi_jenjang = p ? p.jenjang : "";
-  out.prodi_upper = p ? p.nama_lengkap_upper : "";
-  out.role_name = r ? r.role_name : uRow.role_code;
-  return out;
+  const roleMap = {};
+  rolesList.forEach((r) => {
+    roleMap[r.role_code] = r;
+  });
+
+  return (usersList || []).map((uRow) => {
+    const p = uRow.prodi_id ? prodiMap[Number(uRow.prodi_id)] : null;
+    const r = roleMap[uRow.role_code];
+    const out = {};
+    Object.keys(uRow).forEach((k) => {
+      if (!["_rowIndex", "password_hash", "password_salt"].includes(k)) {
+        out[k] = uRow[k];
+      }
+    });
+    const jen = p ? p.jenjang || "" : "";
+    out.nama_prodi = p ? p.nama_prodi || "" : "";
+    out.jenjang = jen;
+    out.prodi_jenjang = jen;
+    out.singkatan = p ? p.singkatan || "" : "";
+    out.prodi_upper = p ? p.nama_lengkap_upper || "" : "";
+    out.role_name = r ? r.role_name : uRow.role_code;
+    return out;
+  });
+}
+
+function enrichUserRow_(uRow) {
+  if (!uRow) return null;
+  return enrichUsersBatch_([uRow])[0];
 }
 
 function getAuthUserFromToken_(token) {
@@ -36,14 +54,18 @@ function getAuthUserFromToken_(token) {
 }
 
 function handleLogin_(body) {
-  const ident = String(body.email || "").trim().toLowerCase();
+  const rawIdent = String(body.email || "").trim();
+  const ident = rawIdent.toLowerCase();
   const pwd = String(body.password || "");
   const user = sheetAll_(SHEETS.USERS).find(
-    (u) => String(u.email).toLowerCase() === ident || String(u.nim_nip) === String(body.email || "").trim()
+    (u) => String(u.email).toLowerCase() === ident || (String(u.nim_nip || "").trim() !== "" && String(u.nim_nip).trim().toLowerCase() === ident)
   );
   if (!user) return { status: 401, data: { error: "Email/NIM atau password salah." } };
+  if (user.status === "PENDING") {
+    return { status: 403, data: { error: "Akun Anda masih menunggu verifikasi oleh Superadmin atau Verifikator Tim Akademik." } };
+  }
   if (user.status !== "ACTIVE") {
-    return { status: 403, data: { error: "Akun dinonaktifkan oleh administrator." } };
+    return { status: 403, data: { error: "Akun dinonaktifkan atau ditolak oleh administrator." } };
   }
   if (!verifyPassword_(pwd, user.password_salt, user.password_hash)) {
     return { status: 401, data: { error: "Email/NIM atau password salah." } };
@@ -61,47 +83,65 @@ function handleLogin_(body) {
 }
 
 function handleRegister_(body) {
-  const nama = String(body.nama_lengkap || "").trim();
-  const nim = String(body.nim_nip || "").trim();
-  const email = String(body.email || "").trim().toLowerCase();
-  const pwd = String(body.password || "");
-  const hp = String(body.no_hp || "").trim();
-  const prodiId = body.prodi_id || "";
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    const nama = String(body.nama_lengkap || "").trim().toUpperCase();
+    const nim = String(body.nim_nip || "").trim();
+    const email = String(body.email || "").trim().toLowerCase();
+    const pwd = String(body.password || "");
+    const hp = String(body.no_hp || "").trim();
+    const prodiId = body.prodi_id || "";
 
-  if (!nama || !email || pwd.length < 6) {
+    if (!nama || !nim || !email || pwd.length < 6) {
+      return {
+        status: 400,
+        data: { error: "Nama lengkap, NIM/NIP, email valid, dan password minimal 6 karakter wajib diisi." },
+      };
+    }
+    const allUsers = sheetAll_(SHEETS.USERS);
+    const exists = allUsers.find(
+      (u) =>
+        String(u.email).toLowerCase() === email ||
+        (String(u.nim_nip || "").trim() !== "" && String(u.nim_nip).trim().toLowerCase() === nim.toLowerCase())
+    );
+    if (exists) {
+      return { status: 400, data: { error: "NIM/NIP atau Email sudah terdaftar. Gunakan menu Lupa Password jika lupa kata sandi." } };
+    }
+    const { salt, hash } = hashPassword_(pwd);
+    sheetAppend_(SHEETS.USERS, {
+      nim_nip: nim,
+      nama_lengkap: nama,
+      email,
+      password_salt: salt,
+      password_hash: hash,
+      no_hp: hp,
+      prodi_id: prodiId,
+      role_code: "USER",
+      status: "PENDING",
+      created_at: nowStr_(),
+    });
+    invalidatePublicCaches_();
+    sendEmailAndLog_(
+      email,
+      "[Persuratan FITK] Pendaftaran Akun Diterima (Menunggu Verifikasi)",
+      `Halo ${nama},\n\nPendaftaran akun Anda pada Portal Persuratan Mahasiswa FITK UIN Jakarta telah kami terima.\nStatus akun: MENUNGGU VERIFIKASI oleh Superadmin atau Verifikator Tim Akademik.\nEmail Login: ${email}\nNIM/NIP: ${nim}\n`,
+      "Registrasi",
+      ""
+    );
     return {
-      status: 400,
-      data: { error: "Nama lengkap, email valid, dan password minimal 6 karakter wajib diisi." },
+      status: 201,
+      data: {
+        status: "PENDING",
+        message: "Pendaftaran berhasil! Akun Anda menunggu verifikasi oleh Superadmin atau Verifikator Tim Akademik sebelum dapat digunakan untuk masuk.",
+      },
     };
+  } finally {
+    lock.releaseLock();
   }
-  const exists = sheetAll_(SHEETS.USERS).find((u) => String(u.email).toLowerCase() === email);
-  if (exists) {
-    return { status: 400, data: { error: "Email sudah terdaftar." } };
-  }
-  const { salt, hash } = hashPassword_(pwd);
-  sheetAppend_(SHEETS.USERS, {
-    nim_nip: nim,
-    nama_lengkap: nama.toUpperCase(),
-    email,
-    password_salt: salt,
-    password_hash: hash,
-    no_hp: hp,
-    prodi_id: prodiId,
-    role_code: "USER",
-    status: "ACTIVE",
-    created_at: nowStr_(),
-  });
-  sendEmailAndLog_(
-    email,
-    "[Persuratan FITK] Selamat Datang & Aktivasi Akun",
-    `Halo ${nama},\n\nAkun Anda telah aktif pada Aplikasi Persuratan Digital FITK UIN Jakarta.\nEmail Login: ${email}\nNIM/ID: ${nim}\n`,
-    "Registrasi",
-    ""
-  );
-  return { status: 201, data: { message: "Registrasi berhasil! Silakan login." } };
 }
 
-function handleForgotPassword_(body, baseUrl) {
+function handleForgotPassword_(body, portalUrl) {
   const email = String(body.email || "").trim().toLowerCase();
   const u = sheetAll_(SHEETS.USERS).find((x) => String(x.email).toLowerCase() === email);
   if (u) {
@@ -115,11 +155,13 @@ function handleForgotPassword_(body, baseUrl) {
       used_at: "",
       created_at: nowStr_(),
     });
-    const resetLink = `${baseUrl}/?page=reset-password&token=${rawTok}`;
+    const cleanBase = String(portalUrl || "https://surat-mahasiswa-fitk.pages.dev").replace(/\/$/, "");
+    const loginLink = `${cleanBase}/?page=login`;
+    const resetLink = `${cleanBase}/?page=login&token=${rawTok}`;
     sendEmailAndLog_(
       u.email,
       "[Persuratan FITK] Permintaan Reset Password",
-      `Yth. ${u.nama_lengkap},\n\nToken Reset: ${rawTok}\nTautan Reset (berlaku 15 menit):\n${resetLink}\n`,
+      `Yth. ${u.nama_lengkap},\n\nKami menerima permintaan reset password akun Anda.\nTautan Portal Login: ${loginLink}\nTautan Langsung Reset (berlaku 15 menit): ${resetLink}\nToken Reset: ${rawTok}\n`,
       "Reset_Password",
       ""
     );
