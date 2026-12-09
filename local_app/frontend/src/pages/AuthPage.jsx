@@ -200,7 +200,7 @@ export default function AuthPage({ initialMode = "login" }) {
             {mode === "register" && (
               <form onSubmit={handleRegister} className="space-y-4">
                 <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
-                  Pendaftaran akun manual akan diverifikasi terlebih dahulu oleh <b>Superadmin</b> atau <b>Verifikator Tim Akademik</b> sebelum akun aktif untuk login.
+                  Pendaftaran akun manual akan diverifikasi terlebih dahulu oleh <b>Verifikator</b> sebelum akun aktif untuk login.
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <FieldLabel label="Nama Lengkap (Otomatis Kapital)" required>
