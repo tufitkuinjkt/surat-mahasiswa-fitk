@@ -578,10 +578,10 @@ function handleApiRequest_(method, path, query, body, token) {
       nomorAjuan = `${letter.kode}-${safeFsName_(nimPemohon, 14)}-${String(cnt).padStart(3, "0")}`;
     }
 
-    // Save uploaded files directly into _STAGING on Google Drive (skip extra folder RPCs!)
+    // Save uploaded files directly into _STAGING on Google Drive (single folder RPC!)
     const savedFiles = [];
     if (valRes.stagedFiles.length > 0) {
-      const { staging } = getDriveFolders_();
+      const staging = getStagingFolderFast_();
       const tsTag = Utilities.formatDate(new Date(), "Asia/Jakarta", "yyyyMMdd_HHmmss");
       valRes.stagedFiles.forEach((fitem) => {
         const sName = `${safeFsName_(fitem.prefix, 16)}_${safeFsName_(nimPemohon, 14)}_${tsTag}.${fitem.ext || "bin"}`;

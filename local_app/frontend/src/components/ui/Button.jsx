@@ -40,8 +40,7 @@ export default function Button({
   const isBlocked = disabled || loading;
   return (
     <motion.button
-      whileHover={isBlocked ? undefined : { y: -1 }}
-      whileTap={isBlocked ? undefined : { scale: 0.98 }}
+      whileTap={isBlocked ? undefined : { scale: 0.985 }}
       type={type}
       disabled={isBlocked}
       onClick={onClick}

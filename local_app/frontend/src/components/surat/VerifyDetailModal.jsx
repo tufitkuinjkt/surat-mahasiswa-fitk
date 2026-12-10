@@ -117,7 +117,9 @@ export default function VerifyDetailModal({ submission, onClose, onDone }) {
         body: { nomor_ajuan: submission.nomor_ajuan, decision, catatan },
       });
       toast(res.message);
-      await refreshOutboxCount();
+      if (!import.meta.env.VITE_GAS_WEBAPP_URL) {
+        refreshOutboxCount().catch(() => {});
+      }
       onClose?.();
       onDone?.();
     } catch (err) {

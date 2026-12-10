@@ -102,6 +102,12 @@ function getDriveFolders_() {
   };
 }
 
+function getStagingFolderFast_() {
+  const stagingId = PropertiesService.getScriptProperties().getProperty(PROP_KEYS.STAGING_FOLDER_ID);
+  if (!stagingId) return getDriveFolders_().staging;
+  return DriveApp.getFolderById(stagingId);
+}
+
 /**
  * Jalankan fungsi ini SEKALI dari editor Google Apps Script untuk membuat
  * seluruh Spreadsheet Database + Folder Google Drive + akun Superadmin awal.

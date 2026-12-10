@@ -334,8 +334,9 @@ function validateAndNormalizeSubmission_(letter, fields, allTableCols, rawPayloa
 }
 
 function resolveProdiAndKaprodi_(payload, fallbackProdiId) {
-  const prodiList = sheetAll_(SHEETS.MASTER_PRODI);
-  const kaprodiList = sheetAll_(SHEETS.MASTER_KAPRODI);
+  const pub = buildMastersPublicGas_();
+  const prodiList = (pub && pub.prodi && pub.prodi.length) ? pub.prodi : sheetAll_(SHEETS.MASTER_PRODI);
+  const kaprodiList = (pub && pub.kaprodi && pub.kaprodi.length) ? pub.kaprodi : sheetAll_(SHEETS.MASTER_KAPRODI);
   const prodiVal = String(payload["Program Studi"] || "").trim();
   const jenjangVal = String(payload["Jenjang"] || "").trim();
 

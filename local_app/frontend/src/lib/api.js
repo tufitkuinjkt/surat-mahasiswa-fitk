@@ -145,22 +145,47 @@ export async function apiRequest(url, options = {}) {
     // Mode 2: External React host talking to deployed Google Apps Script Web App URL
     if (GAS_WEBAPP_URL) {
       const [rawPath, rawQs] = String(url).split("?");
-      const res = await fetch(GAS_WEBAPP_URL, {
-        method: "POST",
-        headers: { "Content-Type": "text/plain;charset=utf-8" },
-        body: JSON.stringify({
-          method,
-          path: rawPath,
-          query: rawQs || "",
-          token: tok,
-          body: bodyObj || {},
-        }),
+      const payloadJson = JSON.stringify({
+        method,
+        path: rawPath,
+        query: rawQs || "",
+        token: tok,
+        body: bodyObj || {},
       });
-      const parsed = await res.json();
-      if (!res.ok || (parsed && parsed.error)) {
-        throw new Error((parsed && parsed.error) || `HTTP Error ${res.status}`);
+      const doGasFetch = async () => {
+        const res = await fetch(GAS_WEBAPP_URL, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: payloadJson,
+        });
+        const txt = await res.text();
+        let parsed;
+        try {
+          parsed = JSON.parse(txt);
+        } catch (_) {
+          throw new Error(
+            res.ok
+              ? "Server mengembalikan respons non-JSON. Silakan coba lagi."
+              : `HTTP Error ${res.status}`
+          );
+        }
+        if (!res.ok || (parsed && parsed.error)) {
+          throw new Error((parsed && parsed.error) || `HTTP Error ${res.status}`);
+        }
+        return parsed;
+      };
+      try {
+        const out = await doGasFetch();
+        if (!silent) touchUserActivity();
+        return out;
+      } catch (err) {
+        // Retry once cleanly on transient network/cold-start failure for safe reads
+        if (method === "GET" && /Failed to fetch|NetworkError|non-JSON/i.test(String(err?.message || ""))) {
+          await new Promise((r) => setTimeout(r, 350));
+          return await doGasFetch();
+        }
+        throw err;
       }
-      return parsed;
     }
 
     // Mode 3: Local Python/SQLite backend (/api/...)

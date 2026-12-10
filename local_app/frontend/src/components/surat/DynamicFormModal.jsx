@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, CheckCircle2, FileUp, Loader2, Plus, Trash2 } from "lucide-react";
 import { useApp } from "../../context/AppContext";
 import { apiRequest, applyTextCase, toIsoDateInput } from "../../lib/api";
@@ -131,12 +131,20 @@ export default function DynamicFormModal({ onSuccess }) {
   const [wilayahOpts, setWilayahOpts] = useState({ prov: [], kab: [], kec: [], kel: [] });
   const [wilayahLoading, setWilayahLoading] = useState({ prov: false, kab: false, kec: false, kel: false });
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
+  const lastInitKeyRef = useRef("");
 
   const fields = useMemo(() => letter?.fields || [], [letter]);
 
-  // Initialize form state whenever opened
+  // Initialize form state ONLY when modal opens for a letter/revision (never reset on background cache refresh)
   useEffect(() => {
-    if (!open || !letter) return;
+    if (!open || !letter) {
+      lastInitKeyRef.current = "";
+      return;
+    }
+    const initKey = `${letter.id}:${reviseSub?.nomor_ajuan || "NEW"}`;
+    if (lastInitKeyRef.current === initKey) return;
+    lastInitKeyRef.current = initKey;
     const oldPayload = reviseSub
       ? reviseSub.payload || JSON.parse(reviseSub.payload_json || "{}")
       : {};
@@ -359,11 +367,75 @@ export default function DynamicFormModal({ onSuccess }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submittingRef.current) return;
+
+    // Fast 0ms client-side pre-validation before hitting backend/GAS
+    for (const f of fields) {
+      if (f.status && f.status !== "Aktif") continue;
+      const k = f.placeholder_key;
+      const lbl = f.label || k;
+      const req = Boolean(f.is_required);
+      if (f.category === "UPLOAD") {
+        const hasNew = Boolean(filesB64[k]?.base64);
+        const hasOld = Boolean(
+          reviseSub && (reviseSub.files || []).some((sf) => sf.field_key === k)
+        );
+        if (req && !hasNew && !hasOld) {
+          toast(`Berkas '${lbl}' wajib diunggah terlebih dahulu.`, "err");
+          return;
+        }
+        continue;
+      }
+      if (f.category === "COLUMN_GROUP") {
+        const rowsG = tableRows[k] || [];
+        if (req && rowsG.length === 0) {
+          toast(`'${lbl}' minimal harus memiliki 1 baris data.`, "err");
+          return;
+        }
+        continue;
+      }
+      const rawV = payload[k];
+      let valCheck = Array.isArray(rawV)
+        ? rawV.map((x) => (x === "__OTHER__" ? otherInputs[k] || "" : x)).filter(Boolean).join(", ")
+        : rawV === "__OTHER__"
+        ? String(otherInputs[k] || "").trim()
+        : String(rawV ?? "").trim();
+
+      if (req && !valCheck) {
+        toast(`Field '${lbl}' wajib diisi.`, "err");
+        return;
+      }
+      if (valCheck) {
+        const fmt = f.input_format || "PLAIN";
+        if (Boolean(f.is_number_only) && fmt !== "DECIMAL" && !/^\d+$/.test(valCheck)) {
+          toast(`Field '${lbl}' hanya boleh berisi angka.`, "err");
+          return;
+        }
+        if (fmt === "DECIMAL" && !/^\d+([.,]\d+)?$/.test(valCheck)) {
+          toast(`Field '${lbl}' harus berupa angka/desimal valid (mis. 3,85).`, "err");
+          return;
+        }
+        const lenChk = fmt === "DECIMAL" ? valCheck.replace(/[.,]/g, "").length : valCheck.length;
+        if (f.min_digit && lenChk < Number(f.min_digit)) {
+          toast(`Field '${lbl}' minimal ${f.min_digit} karakter/digit.`, "err");
+          return;
+        }
+        if (f.max_digit && lenChk > Number(f.max_digit)) {
+          toast(`Field '${lbl}' maksimal ${f.max_digit} karakter/digit.`, "err");
+          return;
+        }
+      }
+    }
+
+    submittingRef.current = true;
     setSubmitting(true);
     try {
-      const mergedPayload = { ...payload };
+      const mergedPayload = {};
+      for (const [k, v] of Object.entries(payload)) {
+        mergedPayload[k] = typeof v === "string" ? v.trim() : v;
+      }
       for (const [k, v] of Object.entries(otherInputs)) {
-        mergedPayload[`${k}__other`] = v;
+        mergedPayload[`${k}__other`] = typeof v === "string" ? v.trim() : v;
       }
 
       const filesClean = {};
@@ -387,7 +459,9 @@ export default function DynamicFormModal({ onSuccess }) {
 
       closeLetterForm();
       toast(res.message);
-      await refreshOutboxCount();
+      if (!import.meta.env.VITE_GAS_WEBAPP_URL) {
+        refreshOutboxCount().catch(() => {});
+      }
       if (onSuccess) onSuccess(res);
       if (res.status_surat === "Surat Terbit" && res.view_url) {
         const u = new URL(res.view_url, window.location.origin);
@@ -401,6 +475,7 @@ export default function DynamicFormModal({ onSuccess }) {
     } catch (err) {
       toast(err.message, "err");
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
@@ -408,7 +483,9 @@ export default function DynamicFormModal({ onSuccess }) {
   return (
     <Modal
       open={open}
-      onClose={closeLetterForm}
+      onClose={() => {
+        if (!submitting) closeLetterForm();
+      }}
       title={reviseSub ? `Perbaikan Ajuan: ${reviseSub.nomor_ajuan}` : `Ajukan: ${letter.nama_surat}`}
       subtitle={
         letter.requires_validation
@@ -587,9 +664,6 @@ export default function DynamicFormModal({ onSuccess }) {
                                       onChange={(e) =>
                                         updateGroupCell(k, rIdx, `${ch}__other`, e.target.value, c.text_case, true)
                                       }
-                                      onBlur={(e) =>
-                                        updateGroupCell(k, rIdx, `${ch}__other`, e.target.value, c.text_case, false)
-                                      }
                                       className="w-full border border-brand-300 rounded-lg px-2 py-1 text-xs focus:outline-none focus:border-brand-500"
                                     />
                                   )}
@@ -647,9 +721,6 @@ export default function DynamicFormModal({ onSuccess }) {
                                       onChange={(e) =>
                                         updateGroupCell(k, rIdx, `${ch}__other`, e.target.value, c.text_case, true)
                                       }
-                                      onBlur={(e) =>
-                                        updateGroupCell(k, rIdx, `${ch}__other`, e.target.value, c.text_case, false)
-                                      }
                                       className="w-full border border-brand-300 rounded-lg px-2 py-1 text-xs focus:outline-none focus:border-brand-500"
                                     />
                                   )}
@@ -663,9 +734,8 @@ export default function DynamicFormModal({ onSuccess }) {
                                   <textarea
                                     rows={2}
                                     value={cellVal}
-                                    onChange={(e) => updateGroupCell(k, rIdx, ch, e.target.value)}
-                                    onBlur={(e) =>
-                                      updateGroupCell(k, rIdx, ch, e.target.value, c.text_case)
+                                    onChange={(e) =>
+                                      updateGroupCell(k, rIdx, ch, e.target.value, c.text_case, true)
                                     }
                                     className="w-full border border-slate-200 rounded-lg px-2 py-1 text-xs focus:outline-none focus:border-brand-500"
                                   />
@@ -689,7 +759,6 @@ export default function DynamicFormModal({ onSuccess }) {
                                   inputMode={isDecCol ? "decimal" : c.is_number_only ? "numeric" : undefined}
                                   value={cellVal}
                                   placeholder={isDecCol ? "mis. 3,85" : undefined}
-                                  minLength={c.min_digit || undefined}
                                   maxLength={isDecCol ? undefined : c.max_digit || undefined}
                                   onChange={(e) => {
                                     let raw = e.target.value;
@@ -701,13 +770,10 @@ export default function DynamicFormModal({ onSuccess }) {
                                       updateGroupCell(k, rIdx, ch, raw);
                                     } else if (cit === "text") {
                                       updateGroupCell(k, rIdx, ch, raw, c.text_case, true);
+                                    } else if (cit === "email") {
+                                      updateGroupCell(k, rIdx, ch, raw.toLowerCase());
                                     } else {
                                       updateGroupCell(k, rIdx, ch, raw);
-                                    }
-                                  }}
-                                  onBlur={(e) => {
-                                    if (!c.is_number_only && !isDecCol && cit === "text") {
-                                      updateGroupCell(k, rIdx, ch, e.target.value, c.text_case, false);
                                     }
                                   }}
                                   className="w-full border border-slate-200 rounded-lg px-2 py-1.5 text-xs focus:outline-none focus:border-brand-500"
@@ -744,7 +810,6 @@ export default function DynamicFormModal({ onSuccess }) {
                   placeholder={f.input_placeholder}
                   required={Boolean(f.is_required)}
                   onChange={(e) => updateField(k, applyTextCase(e.target.value, f.text_case, true))}
-                  onBlur={(e) => updateField(k, applyTextCase(e.target.value, f.text_case, false))}
                 />
               </FieldLabel>
             );
@@ -904,12 +969,6 @@ export default function DynamicFormModal({ onSuccess }) {
                         [k]: applyTextCase(e.target.value, f.text_case, true),
                       }))
                     }
-                    onBlur={(e) =>
-                      setOtherInputs((prev) => ({
-                        ...prev,
-                        [k]: applyTextCase(e.target.value, f.text_case, false),
-                      }))
-                    }
                   />
                 )}
               </FieldLabel>
@@ -973,12 +1032,6 @@ export default function DynamicFormModal({ onSuccess }) {
                         [k]: applyTextCase(e.target.value, f.text_case, true),
                       }))
                     }
-                    onBlur={(e) =>
-                      setOtherInputs((prev) => ({
-                        ...prev,
-                        [k]: applyTextCase(e.target.value, f.text_case, false),
-                      }))
-                    }
                   />
                 )}
               </FieldLabel>
@@ -1002,7 +1055,6 @@ export default function DynamicFormModal({ onSuccess }) {
                 value={val}
                 placeholder={f.input_placeholder || (isDecimal ? "Contoh: 3,85 atau 3.85" : undefined)}
                 required={Boolean(f.is_required)}
-                minLength={f.min_digit || undefined}
                 maxLength={isDecimal ? undefined : f.max_digit || undefined}
                 onChange={(e) => {
                   const raw = e.target.value;
@@ -1018,23 +1070,27 @@ export default function DynamicFormModal({ onSuccess }) {
                     updateField(k, raw);
                   }
                 }}
-                onBlur={(e) => {
-                  if (!f.is_number_only && !isDecimal && itype === "text") {
-                    updateField(k, applyTextCase(e.target.value, f.text_case, false));
-                  }
-                }}
               />
             </FieldLabel>
           );
         })}
 
+        {submitting && (
+          <div className="p-3.5 rounded-xl bg-brand-50 border border-brand-200 flex items-center gap-2.5 text-xs font-bold text-brand-800">
+            <Loader2 className="w-4 h-4 animate-spin text-brand-600 shrink-0" />
+            <span>
+              Sedang mengirim pengajuan surat ke server... Mohon tunggu hingga selesai, jangan klik ulang.
+            </span>
+          </div>
+        )}
+
         <div className="pt-4 border-t border-slate-100 flex items-center justify-end gap-3">
-          <Button type="button" variant="outline" onClick={closeLetterForm}>
+          <Button type="button" variant="outline" disabled={submitting} onClick={closeLetterForm}>
             Batal
           </Button>
           <Button type="submit" loading={submitting}>
             {submitting
-              ? "Memproses..."
+              ? "Mengirim Pengajuan..."
               : reviseSub
               ? "Kirim Perbaikan"
               : "Kirim Pengajuan Surat"}
