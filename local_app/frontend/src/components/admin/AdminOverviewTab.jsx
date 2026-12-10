@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   BookOpenCheck,
   Clock,
@@ -15,27 +15,34 @@ import Card from "../ui/Card";
 import StatsStrip from "../ui/StatsStrip";
 import Button from "../ui/Button";
 
+let _ADMIN_STATS_CACHE = null;
+
 export default function AdminOverviewTab({ onOpenSettings }) {
-  const [stats, setStats] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [stats, setStats] = useState(() => _ADMIN_STATS_CACHE);
+  const [loading, setLoading] = useState(() => !_ADMIN_STATS_CACHE);
+  const inFlightRef = useRef(false);
 
   const loadStats = async (silent = false) => {
-    if (!silent) setLoading(true);
+    if (inFlightRef.current && silent) return;
+    inFlightRef.current = true;
+    if (!silent && !_ADMIN_STATS_CACHE) setLoading(true);
     try {
-      const st = await apiRequest("/api/admin/stats", { silent });
+      const st = await apiRequest("/api/admin/stats", { silent: silent || Boolean(_ADMIN_STATS_CACHE) });
+      _ADMIN_STATS_CACHE = st;
       setStats(st);
     } finally {
+      inFlightRef.current = false;
       if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
-    loadStats(false);
+    loadStats(Boolean(_ADMIN_STATS_CACHE));
     const id = setInterval(() => {
       if (document.visibilityState === "visible") {
         loadStats(true);
       }
-    }, 4000);
+    }, 20000);
     return () => clearInterval(id);
   }, []);
 

@@ -309,7 +309,30 @@ function cacheGetJson_(key) {
   if (!c) return null;
   try {
     const raw = c.get(key);
-    return raw ? JSON.parse(raw) : null;
+    if (!raw) return null;
+    if (raw.startsWith("GZ:")) {
+      const b64 = raw.slice(3);
+      const gzBlob = Utilities.newBlob(Utilities.base64Decode(b64), "application/x-gzip");
+      return JSON.parse(Utilities.ungzip(gzBlob).getDataAsString("UTF-8"));
+    }
+    if (raw.startsWith("CHK:")) {
+      const n = Number(raw.slice(4));
+      const chunkKeys = [];
+      for (let i = 0; i < n; i++) chunkKeys.push(`${key}__c${i}`);
+      const chunksMap = typeof c.getAll === "function" ? c.getAll(chunkKeys) : null;
+      let joined = "";
+      for (let i = 0; i < n; i++) {
+        const part = chunksMap ? chunksMap[chunkKeys[i]] : c.get(chunkKeys[i]);
+        if (!part) return null;
+        joined += part;
+      }
+      if (joined.startsWith("GZ:")) {
+        const gzBlob = Utilities.newBlob(Utilities.base64Decode(joined.slice(3)), "application/x-gzip");
+        return JSON.parse(Utilities.ungzip(gzBlob).getDataAsString("UTF-8"));
+      }
+      return JSON.parse(joined);
+    }
+    return JSON.parse(raw);
   } catch (_) {
     return null;
   }
@@ -319,18 +342,66 @@ function cachePutJson_(key, obj, ttlSec) {
   const c = getScriptCacheSafe_();
   if (!c) return;
   try {
-    const raw = JSON.stringify(obj);
-    if (raw.length < 95000) {
-      c.put(key, raw, ttlSec || 120);
+    const jsonStr = JSON.stringify(obj);
+    let payloadStr = jsonStr;
+    if (jsonStr.length > 40000 && typeof Utilities !== "undefined" && typeof Utilities.gzip === "function") {
+      try {
+        const gz = Utilities.gzip(Utilities.newBlob(jsonStr, "application/json", "cache.json"));
+        const gzStr = "GZ:" + Utilities.base64Encode(gz.getBytes());
+        if (gzStr.length < jsonStr.length) payloadStr = gzStr;
+      } catch (_) {}
+    }
+    const ttl = ttlSec || 300;
+    if (payloadStr.length < 95000) {
+      c.put(key, payloadStr, ttl);
+      return;
+    }
+    // Split across chunks if compressed payload still exceeds 95KB
+    const chunkSize = 85000;
+    const totalChunks = Math.ceil(payloadStr.length / chunkSize);
+    if (totalChunks <= 8) {
+      const kv = {};
+      kv[key] = `CHK:${totalChunks}`;
+      for (let i = 0; i < totalChunks; i++) {
+        kv[`${key}__c${i}`] = payloadStr.slice(i * chunkSize, (i + 1) * chunkSize);
+      }
+      if (typeof c.putAll === "function") c.putAll(kv, ttl);
+      else Object.keys(kv).forEach((k) => c.put(k, kv[k], ttl));
     }
   } catch (_) {}
 }
 
-function invalidatePublicCaches_() {
+function cacheSessionUser_(token, userObj, expSec) {
+  if (!token || !userObj) return;
+  const skey = `sess_${sha256Hex_(token).slice(0, 24)}`;
+  cachePutJson_(skey, { exp: Number(expSec || 0), user: userObj }, 600);
+}
+
+function getCachedSessionUser_(token) {
+  if (!token) return null;
+  const skey = `sess_${sha256Hex_(token).slice(0, 24)}`;
+  const hit = cacheGetJson_(skey);
+  if (!hit || !hit.user) return null;
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (hit.exp && Number(hit.exp) <= nowSec) return null;
+  return hit.user;
+}
+
+function invalidateSessionCache_(token) {
+  const c = getScriptCacheSafe_();
+  if (!c || !token) return;
+  try {
+    c.remove(`sess_${sha256Hex_(token).slice(0, 24)}`);
+  } catch (_) {}
+}
+
+function invalidatePublicCaches_(mastersOnly) {
   const c = getScriptCacheSafe_();
   if (!c) return;
   try {
-    c.removeAll(["fitk_bootstrap_v1", "fitk_masters_pub_v1", "fitk_letters_pub_v1"]);
+    c.removeAll(
+      mastersOnly ? ["fitk_masters_pub_v1"] : ["fitk_bootstrap_v1", "fitk_masters_pub_v1", "fitk_letters_pub_v1"]
+    );
   } catch (_) {}
 }
 
@@ -345,28 +416,47 @@ function ensureSettingSheet_() {
   }
 }
 
+const _FAST_SETTING_PROP_MAP = {
+  portal_base_url: PROP_KEYS.PORTAL_BASE_URL,
+  nomor_induk_last: PROP_KEYS.NOMOR_INDUK_LAST,
+  nomor_surat_digits: PROP_KEYS.NOMOR_SURAT_DIGITS,
+  nomor_surat_pattern_default: PROP_KEYS.NOMOR_SURAT_PATTERN_DEFAULT,
+};
+
 function getSetting_(key, defaultVal) {
   const props = PropertiesService.getScriptProperties();
-  if (key === "portal_base_url") {
-    const pv = props.getProperty(PROP_KEYS.PORTAL_BASE_URL);
-    if (pv) return pv;
+  const propKey = _FAST_SETTING_PROP_MAP[key];
+  if (propKey) {
+    const pv = props.getProperty(propKey);
+    if (pv !== null && pv !== "") return pv;
   }
-  if (key === "nomor_induk_last") {
-    const nv = props.getProperty(PROP_KEYS.NOMOR_INDUK_LAST);
-    if (nv !== null && nv !== "") return nv;
+  const cSettings = cacheGetJson_("fitk_app_settings_map_v1");
+  if (cSettings && cSettings[key] !== undefined && cSettings[key] !== "") {
+    return String(cSettings[key]);
   }
   try {
     ensureSettingSheet_();
-    const hit = sheetAll_(SHEETS.APP_SETTINGS).find((r) => String(r.key) === String(key));
-    if (hit && hit.value !== undefined && hit.value !== "") return String(hit.value);
+    const allRows = sheetAll_(SHEETS.APP_SETTINGS);
+    const mapObj = {};
+    allRows.forEach((r) => {
+      if (r.key) mapObj[String(r.key)] = String(r.value !== undefined ? r.value : "");
+    });
+    cachePutJson_("fitk_app_settings_map_v1", mapObj, 600);
+    if (mapObj[key] !== undefined && mapObj[key] !== "") return mapObj[key];
   } catch (_) {}
   return defaultVal !== undefined ? defaultVal : "";
 }
 
-function setSetting_(key, value) {
+function setSetting_(key, value, skipSheetOrCacheFlush) {
   const props = PropertiesService.getScriptProperties();
-  if (key === "portal_base_url") props.setProperty(PROP_KEYS.PORTAL_BASE_URL, String(value));
-  if (key === "nomor_induk_last") props.setProperty(PROP_KEYS.NOMOR_INDUK_LAST, String(value));
+  const propKey = _FAST_SETTING_PROP_MAP[key];
+  if (propKey) props.setProperty(propKey, String(value));
+  const c = getScriptCacheSafe_();
+  if (c) {
+    try {
+      c.remove("fitk_app_settings_map_v1");
+    } catch (_) {}
+  }
   ensureSettingSheet_();
   const rows = sheetAll_(SHEETS.APP_SETTINGS);
   if (rows.some((r) => String(r.key) === String(key))) {
@@ -374,7 +464,9 @@ function setSetting_(key, value) {
   } else {
     sheetAppend_(SHEETS.APP_SETTINGS, { key: String(key), value: String(value), updated_at: nowStr_() });
   }
-  invalidatePublicCaches_();
+  if (!skipSheetOrCacheFlush && key !== "nomor_induk_last") {
+    invalidatePublicCaches_();
+  }
 }
 
 function getPortalBaseUrl_() {

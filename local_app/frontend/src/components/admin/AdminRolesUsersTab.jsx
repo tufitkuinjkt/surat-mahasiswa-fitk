@@ -104,6 +104,8 @@ export default function AdminRolesUsersTab() {
     const id = setInterval(() => {
       if (
         document.visibilityState === "visible" &&
+        !saving &&
+        !loading &&
         !userModalOpen &&
         !editUser &&
         !resetTarget &&
@@ -113,9 +115,9 @@ export default function AdminRolesUsersTab() {
       ) {
         loadData(page, true);
       }
-    }, 4500);
+    }, 25000);
     return () => clearInterval(id);
-  }, [page, filterProdi, filterRole, filterStatus, searchQ, userModalOpen, editUser, resetTarget, roleModalOpen, importProgress, selectedIds.length]);
+  }, [page, filterProdi, filterRole, filterStatus, searchQ, saving, loading, userModalOpen, editUser, resetTarget, roleModalOpen, importProgress, selectedIds.length]);
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();

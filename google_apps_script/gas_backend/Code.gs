@@ -318,13 +318,39 @@ function bulkImportUsersInternal_(rowsIn, actorEmail, actorRole) {
 }
 
 function handleApiRequest_(method, path, query, body, token) {
-  const baseUrl = getBaseWebAppUrl_();
-  const portalUrl = getPortalBaseUrl_();
+  // Fast-path cached routes BEFORE touching PropertiesService or Spreadsheets
+  if (path === "/api/masters/wilayah" && method === "GET") {
+    const lvl = String(query.level || "prov").toLowerCase();
+    const prov = query.prov || "";
+    const kab = query.kab || "";
+    const kec = query.kec || "";
+    const wKey = `wil_${sha256Hex_(`${lvl}|${prov}|${kab}|${kec}`).slice(0, 24)}`;
+    const cachedW = cacheGetJson_(wKey);
+    if (cachedW) return { status: 200, data: lvl === "subtree" ? { kabMap: cachedW } : { items: cachedW } };
+    const tree = getWilayahTree_();
+    if (lvl === "subtree" && prov && tree[prov]) {
+      cachePutJson_(wKey, tree[prov], 21600);
+      return { status: 200, data: { kabMap: tree[prov] } };
+    }
+    let items = [];
+    if (lvl === "prov") items = Object.keys(tree).sort();
+    else if (lvl === "kab" && tree[prov]) items = Object.keys(tree[prov]).sort();
+    else if (lvl === "kec" && tree[prov] && tree[prov][kab]) items = Object.keys(tree[prov][kab]).sort();
+    else if (tree[prov] && tree[prov][kab] && tree[prov][kab][kec]) items = tree[prov][kab][kec].slice().sort();
+    cachePutJson_(wKey, items, 21600);
+    return { status: 200, data: { items } };
+  }
+
+  let _portalUrlMemo = null;
+  const getPortalUrlLazy_ = () => {
+    if (_portalUrlMemo === null) _portalUrlMemo = getPortalBaseUrl_();
+    return _portalUrlMemo;
+  };
 
   // --- AUTH ---
   if (path === "/api/auth/login" && method === "POST") return handleLogin_(body);
   if (path === "/api/auth/register" && method === "POST") return handleRegister_(body);
-  if (path === "/api/auth/forgot-password" && method === "POST") return handleForgotPassword_(body, portalUrl);
+  if (path === "/api/auth/forgot-password" && method === "POST") return handleForgotPassword_(body, getPortalUrlLazy_());
   if (path === "/api/auth/reset-password" && method === "POST") return handleResetPassword_(body);
 
   if (path === "/api/auth/me" && method === "GET") {
@@ -335,6 +361,7 @@ function handleApiRequest_(method, path, query, body, token) {
 
   // --- PUBLIC BOOTSTRAP, MASTERS & CATALOG ---
   if (path === "/api/bootstrap" && method === "GET") {
+    const portalUrl = getPortalUrlLazy_();
     const pub = buildMastersPublicGas_();
     return {
       status: 200,
@@ -348,24 +375,6 @@ function handleApiRequest_(method, path, query, body, token) {
 
   if (path === "/api/masters/public" && method === "GET") {
     return { status: 200, data: buildMastersPublicGas_() };
-  }
-
-  if (path === "/api/masters/wilayah" && method === "GET") {
-    const lvl = String(query.level || "prov").toLowerCase();
-    const prov = query.prov || "";
-    const kab = query.kab || "";
-    const kec = query.kec || "";
-    const wKey = `wil_${sha256Hex_(`${lvl}|${prov}|${kab}|${kec}`).slice(0, 24)}`;
-    const cachedW = cacheGetJson_(wKey);
-    if (cachedW) return { status: 200, data: { items: cachedW } };
-    const tree = getWilayahTree_();
-    let items = [];
-    if (lvl === "prov") items = Object.keys(tree).sort();
-    else if (lvl === "kab" && tree[prov]) items = Object.keys(tree[prov]).sort();
-    else if (lvl === "kec" && tree[prov] && tree[prov][kab]) items = Object.keys(tree[prov][kab]).sort();
-    else if (tree[prov] && tree[prov][kab] && tree[prov][kab][kec]) items = tree[prov][kab][kec].slice().sort();
-    cachePutJson_(wKey, items, 21600);
-    return { status: 200, data: { items } };
   }
 
   if (path === "/api/masters/wilayah/search" && method === "GET") {
@@ -456,7 +465,7 @@ function handleApiRequest_(method, path, query, body, token) {
     const isValid = sub.status_surat === "Surat Terbit";
     const sigOk = !sig || sig === sub.qr_sig;
     const validityStatus = isValid && sigOk ? "VALID" : !sigOk ? "INVALID_SIGNATURE" : "NOT_ISSUED";
-    const viewUrl = `${portalUrl}/?page=surat&no=${encodeURIComponent(sub.nomor_ajuan)}&sig=${sub.qr_sig}`;
+    const viewUrl = `${getPortalUrlLazy_()}/?page=surat&no=${encodeURIComponent(sub.nomor_ajuan)}&sig=${sub.qr_sig}`;
     return {
       status: 200,
       data: {
@@ -498,6 +507,7 @@ function handleApiRequest_(method, path, query, body, token) {
   if (!u) return { status: 401, data: { error: "Silakan login terlebih dahulu." } };
 
   if (path === "/api/auth/logout" && method === "POST") {
+    invalidateSessionCache_(token);
     sheetDeleteBy_(SHEETS.SESSIONS, "token", token);
     return { status: 200, data: { ok: true } };
   }
@@ -524,12 +534,24 @@ function handleApiRequest_(method, path, query, body, token) {
     if (["SUPERADMIN", "DOSEN"].includes(u.role_code)) {
       return { status: 403, data: { error: "Akun Admin dan Dosen tidak diperkenankan mengisi pengajuan surat." } };
     }
-    const letter = sheetAll_(SHEETS.LETTER_TYPES).find(
-      (l) => Number(l.id) === Number(body.letter_id) && l.status === "Aktif"
-    );
-    if (!letter) return { status: 404, data: { error: "Jenis surat tidak ditemukan atau nonaktif." } };
-    const fields = sheetAll_(SHEETS.FORM_FIELDS).filter((f) => Number(f.letter_id) === Number(letter.id));
-    const tableCols = sheetAll_(SHEETS.FORM_TABLE_COLUMNS).filter((c) => Number(c.letter_id) === Number(letter.id));
+    const activeCached = getActiveLettersCachedGas_();
+    let letter = activeCached.find((l) => Number(l.id) === Number(body.letter_id));
+    let fields = letter ? letter.fields || [] : [];
+    let tableCols = [];
+    if (letter) {
+      fields.forEach((f) => {
+        if (f.category === "COLUMN_GROUP" && Array.isArray(f.columns)) {
+          tableCols = tableCols.concat(f.columns);
+        }
+      });
+    } else {
+      letter = sheetAll_(SHEETS.LETTER_TYPES).find(
+        (l) => Number(l.id) === Number(body.letter_id) && l.status === "Aktif"
+      );
+      if (!letter) return { status: 404, data: { error: "Jenis surat tidak ditemukan atau nonaktif." } };
+      fields = sheetAll_(SHEETS.FORM_FIELDS).filter((f) => Number(f.letter_id) === Number(letter.id));
+      tableCols = sheetAll_(SHEETS.FORM_TABLE_COLUMNS).filter((c) => Number(c.letter_id) === Number(letter.id));
+    }
 
     const valRes = validateAndNormalizeSubmission_(
       letter,
@@ -556,15 +578,14 @@ function handleApiRequest_(method, path, query, body, token) {
       nomorAjuan = `${letter.kode}-${safeFsName_(nimPemohon, 14)}-${String(cnt).padStart(3, "0")}`;
     }
 
-    // Save uploaded files into _STAGING/{nomorAjuan} on Google Drive
+    // Save uploaded files directly into _STAGING on Google Drive (skip extra folder RPCs!)
     const savedFiles = [];
     if (valRes.stagedFiles.length > 0) {
       const { staging } = getDriveFolders_();
-      const stageFolder = getOrCreateChildFolder_(staging, safeFsName_(nomorAjuan, 40));
       const tsTag = Utilities.formatDate(new Date(), "Asia/Jakarta", "yyyyMMdd_HHmmss");
       valRes.stagedFiles.forEach((fitem) => {
         const sName = `${safeFsName_(fitem.prefix, 16)}_${safeFsName_(nimPemohon, 14)}_${tsTag}.${fitem.ext || "bin"}`;
-        const saved = saveBase64UploadToDrive_(stageFolder, sName, fitem.base64);
+        const saved = saveBase64UploadToDrive_(staging, `${nomorAjuan}_${sName}`, fitem.base64);
         savedFiles.push({
           field_key: fitem.field_key,
           label: fitem.label,
@@ -575,7 +596,7 @@ function handleApiRequest_(method, path, query, body, token) {
           saved_name: sName,
           drive_file_id: saved.drive_file_id,
           drive_url: saved.drive_url,
-          rel_path: `_STAGING/${nomorAjuan}/${sName}`,
+          rel_path: `_STAGING/${nomorAjuan}_${sName}`,
         });
       });
     }
@@ -612,7 +633,7 @@ function handleApiRequest_(method, path, query, body, token) {
     logAudit_(u.email, u.role_code, "SUBMIT_LETTER", nomorAjuan, `${letter.kode} (validasi=${reqVal})`);
 
     if (!reqVal) {
-      const pub = finalizeAndPublishLetter_(newSub.id, letter, portalUrl, "SYSTEM_AUTO_APPROVE");
+      const pub = finalizeAndPublishLetter_(newSub.id, letter, getPortalUrlLazy_(), "SYSTEM_AUTO_APPROVE", newSub);
       return {
         status: 201,
         data: {
@@ -778,7 +799,7 @@ function handleApiRequest_(method, path, query, body, token) {
       sendEmailAndLog_(
         targetU.email,
         "[Persuratan FITK] Akun Anda Telah Diverifikasi & Aktif",
-        `Yth. ${targetU.nama_lengkap},\n\nAkun mahasiswa Anda telah diverifikasi oleh ${u.nama_lengkap}.\nSilakan login melalui:\n${portalUrl}/?page=login\n\nEmail: ${targetU.email}\nNIM/NIP: ${targetU.nim_nip}\n`,
+        `Yth. ${targetU.nama_lengkap},\n\nAkun mahasiswa Anda telah diverifikasi oleh ${u.nama_lengkap}.\nSilakan login melalui:\n${getPortalUrlLazy_()}/?page=login\n\nEmail: ${targetU.email}\nNIM/NIP: ${targetU.nim_nip}\n`,
         "Verifikasi_Akun",
         ""
       );
@@ -824,7 +845,7 @@ function handleApiRequest_(method, path, query, body, token) {
     const letter = sheetAll_(SHEETS.LETTER_TYPES).find((l) => Number(l.id) === Number(sub.letter_id));
     if (decision === "Diterima") {
       sheetUpdateBy_(SHEETS.SUBMISSIONS, "id", sub.id, { catatan });
-      const res = finalizeAndPublishLetter_(sub.id, letter, portalUrl, u.email);
+      const res = finalizeAndPublishLetter_(sub.id, letter, getPortalUrlLazy_(), u.email, { ...sub, catatan });
       logAudit_(u.email, u.role_code, "VERIFY_APPROVE", noAj, `Terbit: ${res.nomor_surat_resmi}`);
       return { status: 200, data: { message: `Pengajuan disetujui, surat terbit (${res.nomor_surat_resmi}) & email dikirim!`, ...res } };
     }
@@ -875,6 +896,7 @@ function handleApiRequest_(method, path, query, body, token) {
       subs.forEach((s) => {
         subByAjuan[s.nomor_ajuan] = s;
       });
+      const portalUrl = getPortalUrlLazy_();
       const enrichedInduk = indukList.slice(0, 30).map((n) => {
         const sMatch = subByAjuan[n.nomor_ajuan] || {};
         const pdfDirect =
@@ -930,7 +952,7 @@ function handleApiRequest_(method, path, query, body, token) {
         status: 200,
         data: {
           settings: {
-            portal_base_url: portalUrl,
+            portal_base_url: getPortalUrlLazy_(),
             nomor_induk_last: lastInduk,
             nomor_surat_digits: digitsCfg,
             last_nomor_surat_resmi: lastResmi,

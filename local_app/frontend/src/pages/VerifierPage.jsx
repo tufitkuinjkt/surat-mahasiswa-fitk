@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Check, Eye, Loader2, ShieldCheck, UserCheck, Users, X } from "lucide-react";
 import { useApp } from "../context/AppContext";
 import { apiRequest } from "../lib/api";
@@ -7,6 +7,9 @@ import Button from "../components/ui/Button";
 import Badge, { StatusBadge } from "../components/ui/Badge";
 import { FadeUp } from "../components/ui/Motion";
 import VerifyDetailModal from "../components/surat/VerifyDetailModal";
+
+let _VERIF_QUEUE_CACHE = null;
+let _VERIF_USERS_CACHE = null;
 
 export default function VerifierPage({ embedded = false }) {
   const { user, toast, refreshOutboxCount, refreshPublicData } = useApp();
@@ -18,21 +21,31 @@ export default function VerifierPage({ embedded = false }) {
       sessionStorage.setItem("fitk_verifier_section", section);
     } catch (_) {}
   }, [section]);
-  const [queue, setQueue] = useState([]);
+  const [queue, setQueue] = useState(() =>
+    _VERIF_QUEUE_CACHE?.uid === user?.id ? _VERIF_QUEUE_CACHE.rows : []
+  );
   const [filter, setFilter] = useState("Menunggu Verifikasi");
   const [selected, setSelected] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => _VERIF_QUEUE_CACHE?.uid !== user?.id);
 
-  const [pendingUsers, setPendingUsers] = useState([]);
-  const [pendingUserCnt, setPendingUserCnt] = useState(0);
+  const [pendingUsers, setPendingUsers] = useState(() =>
+    _VERIF_USERS_CACHE?.uid === user?.id ? _VERIF_USERS_CACHE.users : []
+  );
+  const [pendingUserCnt, setPendingUserCnt] = useState(() =>
+    _VERIF_USERS_CACHE?.uid === user?.id ? _VERIF_USERS_CACHE.pending : 0
+  );
   const [loadingUsers, setLoadingUsers] = useState(false);
   const [actingUserId, setActingUserId] = useState(null);
+  const inFlightRef = useRef(false);
 
   const loadQueue = async (silent = false) => {
-    if (!silent) setLoading(true);
+    const hasWarm = _VERIF_QUEUE_CACHE?.uid === user?.id;
+    if (!silent && !hasWarm) setLoading(true);
     try {
-      const d = await apiRequest("/api/verifier/queue", { silent });
-      setQueue(d.queue || []);
+      const d = await apiRequest("/api/verifier/queue", { silent: silent || hasWarm });
+      const rows = d.queue || [];
+      _VERIF_QUEUE_CACHE = { uid: user?.id, rows };
+      setQueue(rows);
     } catch (err) {
       if (!silent) toast(err.message, "err");
     } finally {
@@ -42,11 +55,15 @@ export default function VerifierPage({ embedded = false }) {
 
   const loadUsers = async (silent = false) => {
     if (!canVerifyUsers) return;
-    if (!silent) setLoadingUsers(true);
+    const hasWarm = _VERIF_USERS_CACHE?.uid === user?.id;
+    if (!silent && !hasWarm) setLoadingUsers(true);
     try {
-      const d = await apiRequest("/api/verifier/users", { silent });
-      setPendingUsers(d.users || []);
-      setPendingUserCnt(Number(d.pending_count || 0));
+      const d = await apiRequest("/api/verifier/users", { silent: silent || hasWarm });
+      const uList = d.users || [];
+      const pCnt = Number(d.pending_count || 0);
+      _VERIF_USERS_CACHE = { uid: user?.id, users: uList, pending: pCnt };
+      setPendingUsers(uList);
+      setPendingUserCnt(pCnt);
     } catch (err) {
       if (!silent) toast(err.message, "err");
     } finally {
@@ -55,19 +72,24 @@ export default function VerifierPage({ embedded = false }) {
   };
 
   useEffect(() => {
-    loadQueue(false);
-    if (canVerifyUsers) loadUsers(false);
-  }, [canVerifyUsers]);
+    loadQueue(_VERIF_QUEUE_CACHE?.uid === user?.id);
+    if (canVerifyUsers) loadUsers(_VERIF_USERS_CACHE?.uid === user?.id);
+  }, [canVerifyUsers, user?.id]);
 
   useEffect(() => {
-    const id = setInterval(() => {
-      if (document.visibilityState === "visible" && !selected && actingUserId === null) {
-        loadQueue(true);
-        if (canVerifyUsers) loadUsers(true);
+    const id = setInterval(async () => {
+      if (document.visibilityState === "visible" && !selected && actingUserId === null && !inFlightRef.current) {
+        inFlightRef.current = true;
+        try {
+          if (section === "users" && canVerifyUsers) await loadUsers(true);
+          else await loadQueue(true);
+        } finally {
+          inFlightRef.current = false;
+        }
       }
-    }, 3500);
+    }, 20000);
     return () => clearInterval(id);
-  }, [canVerifyUsers, selected, actingUserId]);
+  }, [canVerifyUsers, section, selected, actingUserId]);
 
   const handleUserDecision = async (uItem, decision) => {
     let catatan = "";

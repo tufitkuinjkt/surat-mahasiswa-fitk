@@ -374,6 +374,19 @@ function resolveProdiAndKaprodi_(payload, fallbackProdiId) {
   return { prodiId: fallbackProdiId || "", prodiNama: prodiVal, jenjang: jenjangVal, kapInfo };
 }
 
+function getCachedChildFolder_(parentFolder, cacheKeySuffix, childName) {
+  const cKey = `fld_${sha256Hex_(cacheKeySuffix).slice(0, 20)}`;
+  const cached = cacheGetJson_(cKey);
+  if (cached && cached.id) {
+    try {
+      return DriveApp.getFolderById(cached.id);
+    } catch (_) {}
+  }
+  const fld = getOrCreateChildFolder_(parentFolder, childName);
+  cachePutJson_(cKey, { id: fld.getId() }, 21600);
+  return fld;
+}
+
 function generatePdfBlobForLetter_(sub, letter, enriched, tablesDict, signer, viewUrl, targetFolder) {
   const docId = extractDriveId_(letter.template_link);
   const pdfFileName = `${safeFsName_(letter.kode, 16)} - ${safeFsName_(sub.nama_pemohon, 24)} - ${safeFsName_(sub.nomor_ajuan, 28)}.pdf`;
@@ -385,37 +398,45 @@ function generatePdfBlobForLetter_(sub, letter, enriched, tablesDict, signer, vi
       const copyFile = tplFile.makeCopy(`_TMP_${sub.nomor_ajuan}`, targetFolder);
       const doc = DocumentApp.openById(copyFile.getId());
       const body = doc.getBody();
+      // Read full document text ONCE so we skip RPC calls for placeholders not present in this template!
+      const bodyText = body.getText() || "";
 
       Object.keys(enriched).forEach((k) => {
-        const escapedKey = k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-        body.replaceText(`\\{\\{${escapedKey}\\}\\}`, String(enriched[k] || "-"));
+        if (bodyText.indexOf(`{{${k}}}`) !== -1) {
+          const escapedKey = k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+          body.replaceText(`\\{\\{${escapedKey}\\}\\}`, String(enriched[k] || "-"));
+        }
       });
-      body.replaceText("\\{\\{Nama Kaprodi\\}\\}", signer.nama || "-");
-      body.replaceText("\\{\\{NIP Kaprodi\\}\\}", signer.nip || "-");
-      body.replaceText("\\{\\{Link View Surat\\}\\}", viewUrl || "");
+      if (bodyText.indexOf("{{Nama Kaprodi}}") !== -1) body.replaceText("\\{\\{Nama Kaprodi\\}\\}", signer.nama || "-");
+      if (bodyText.indexOf("{{NIP Kaprodi}}") !== -1) body.replaceText("\\{\\{NIP Kaprodi\\}\\}", signer.nip || "-");
+      if (bodyText.indexOf("{{Link View Surat}}") !== -1) body.replaceText("\\{\\{Link View Surat\\}\\}", viewUrl || "");
 
-      // Auto-insert QR Code into Google Docs Template (either at {{QR}} / {{QR_CODE}} / {{QR Code}} or appended cleanly)
+      // Auto-insert QR Code into Google Docs Template using fast QuickChart endpoint
       try {
         if (typeof UrlFetchApp !== "undefined" && viewUrl) {
-          const qrUrlImg = `https://api.qrserver.com/v1/create-qr-code/?size=160x160&margin=4&data=${encodeURIComponent(viewUrl)}`;
-          const qrBlob = UrlFetchApp.fetch(qrUrlImg).getBlob().setName(`QR_${sub.nomor_ajuan}.png`);
-          let placedQr = false;
-          ["\\{\\{QR_CODE\\}\\}", "\\{\\{QR Code\\}\\}", "\\{\\{QR\\}\\}"].forEach((qrTag) => {
-            const hit = body.findText(qrTag);
-            if (hit) {
-              const el = hit.getElement();
-              const par = el.getParent().asParagraph();
-              el.asText().setText("");
-              const img = par.insertInlineImage(0, qrBlob);
-              img.setWidth(90).setHeight(90);
-              placedQr = true;
+          const qrUrlImg = `https://quickchart.io/qr?size=150&margin=1&text=${encodeURIComponent(viewUrl)}`;
+          const respQr = UrlFetchApp.fetch(qrUrlImg, { muteHttpExceptions: true });
+          if (respQr.getResponseCode() >= 200 && respQr.getResponseCode() < 300) {
+            const qrBlob = respQr.getBlob().setName(`QR_${sub.nomor_ajuan}.png`);
+            let placedQr = false;
+            ["QR_CODE", "QR Code", "QR"].forEach((rawTag) => {
+              if (bodyText.indexOf(`{{${rawTag}}}`) === -1) return;
+              const hit = body.findText(`\\{\\{${rawTag}\\}\\}`);
+              if (hit) {
+                const el = hit.getElement();
+                const par = el.getParent().asParagraph();
+                el.asText().setText("");
+                const img = par.insertInlineImage(0, qrBlob);
+                img.setWidth(90).setHeight(90);
+                placedQr = true;
+              }
+            });
+            if (!placedQr) {
+              const pQr = body.appendParagraph("");
+              const img = pQr.appendInlineImage(qrBlob);
+              img.setWidth(85).setHeight(85);
+              body.appendParagraph(`Verifikasi Keaslian Surat: ${viewUrl}`).setFontSize(8);
             }
-          });
-          if (!placedQr) {
-            const pQr = body.appendParagraph("");
-            const img = pQr.appendInlineImage(qrBlob);
-            img.setWidth(85).setHeight(85);
-            body.appendParagraph(`Verifikasi Keaslian Surat: ${viewUrl}`).setFontSize(8);
           }
         }
       } catch (_) {}
@@ -546,11 +567,11 @@ function generatePdfBlobForLetter_(sub, letter, enriched, tablesDict, signer, vi
   return saved;
 }
 
-function finalizeAndPublishLetter_(subId, letter, baseUrl, verifiedByEmail) {
+function finalizeAndPublishLetter_(subId, letter, baseUrl, verifiedByEmail, preloadedSub) {
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
-    const sub = sheetAll_(SHEETS.SUBMISSIONS).find((s) => Number(s.id) === Number(subId));
+    const sub = preloadedSub || sheetAll_(SHEETS.SUBMISSIONS).find((s) => Number(s.id) === Number(subId));
     if (!sub) throw new Error("Data pengajuan tidak ditemukan.");
 
     const payload = parseJsonSafe_(sub.payload_json, {});
@@ -559,7 +580,7 @@ function finalizeAndPublishLetter_(subId, letter, baseUrl, verifiedByEmail) {
     const filesList = parseJsonSafe_(sub.files_json, []);
     const dtInfo = formatIndoDate_();
 
-    // Global LockService Numbering with explicit yearly counter
+    // Global LockService Numbering with explicit yearly counter (fast property read!)
     let nextUrut = Number(sub.nomor_induk || 0);
     if (!nextUrut) {
       const rawLast = getSetting_("nomor_induk_last", "");
@@ -571,7 +592,7 @@ function finalizeAndPublishLetter_(subId, letter, baseUrl, verifiedByEmail) {
         curLast = allInduk.reduce((mx, r) => Math.max(mx, Number(r.nomor_urut || 0)), 227);
       }
       nextUrut = curLast + 1;
-      setSetting_("nomor_induk_last", String(nextUrut));
+      setSetting_("nomor_induk_last", String(nextUrut), true);
     }
 
     const digitsCfg = Number(getSetting_("nomor_surat_digits", "0") || 0);
@@ -584,18 +605,19 @@ function finalizeAndPublishLetter_(subId, letter, baseUrl, verifiedByEmail) {
       .split("{{BULAN_ANGKA}}").join(dtInfo.bulan2Digit)
       .split("{{TAHUN}}").join(dtInfo.tahun);
 
-    // Create Folder Besar / Kode Surat / Subfolder Surat
+    // Create Folder Besar / Kode Surat / Subfolder Surat using cached parent folder lookups
     const { root } = getDriveFolders_();
     const folderBesarName = safeFsName_(letter.folder_besar || FOLDER_BESAR_DEFAULT, 32);
-    const fBesar = getOrCreateChildFolder_(root, folderBesarName);
-    const fKode = getOrCreateChildFolder_(fBesar, safeFsName_(letter.kode, 20));
+    const kodeSafe = safeFsName_(letter.kode, 20);
+    const fBesar = getCachedChildFolder_(root, `fb_${folderBesarName}`, folderBesarName);
+    const fKode = getCachedChildFolder_(fBesar, `fk_${folderBesarName}_${kodeSafe}`, kodeSafe);
     const subPat = String(letter.subfolder_pattern || "{{NOMOR_AJUAN}} - {{NAMA}}")
       .split("{{NOMOR_AJUAN}}").join(sub.nomor_ajuan)
       .split("{{NAMA}}").join(safeFsName_(sub.nama_pemohon, 24))
       .split("{{KODE}}").join(letter.kode);
     const subFolderName = safeFsName_(subPat, 48);
-    const targetSubFolder = getOrCreateChildFolder_(fKode, subFolderName);
-    const subRel = `${folderBesarName}/${safeFsName_(letter.kode, 20)}/${subFolderName}`;
+    const targetSubFolder = fKode.createFolder(subFolderName);
+    const subRel = `${folderBesarName}/${kodeSafe}/${subFolderName}`;
 
     // Move staging uploaded files into targetSubFolder
     const updatedFiles = filesList.map((fitem) => {
@@ -607,7 +629,8 @@ function finalizeAndPublishLetter_(subId, letter, baseUrl, verifiedByEmail) {
       return { ...fitem, rel_path: `${subRel}/${fitem.saved_name || "file"}` };
     });
 
-    // Resolve Signer
+    // Resolve Signer using cached public masters where possible
+    const pubMasters = buildMastersPublicGas_();
     const resolved = resolveProdiAndKaprodi_(payload, sub.prodi_id);
     let signer = { a_n: "a.n. Dekan", jabatan: "", nama: "", nip: "-" };
     if (letter.pejabat_kode === "KAPRODI") {
@@ -618,13 +641,14 @@ function finalizeAndPublishLetter_(subId, letter, baseUrl, verifiedByEmail) {
         nip: resolved.kapInfo.nip_kaprodi,
       };
     } else {
-      const pej = sheetAll_(SHEETS.MASTER_PEJABAT).find((p) => p.kode === letter.pejabat_kode);
+      const pej = (pubMasters.pejabat || []).find((p) => p.kode === letter.pejabat_kode) ||
+        sheetAll_(SHEETS.MASTER_PEJABAT).find((p) => p.kode === letter.pejabat_kode);
       if (pej) {
         signer = { a_n: pej.a_n, jabatan: pej.jabatan, nama: pej.nama_pejabat, nip: pej.nip };
       }
     }
 
-    const portalBase = getPortalBaseUrl_();
+    const portalBase = baseUrl ? String(baseUrl).replace(/\/$/, "") : getPortalBaseUrl_();
     const viewUrl = `${portalBase}/?page=surat&no=${encodeURIComponent(sub.nomor_ajuan)}&sig=${sub.qr_sig}`;
     const enriched = {
       ...payload,
@@ -647,10 +671,10 @@ function finalizeAndPublishLetter_(subId, letter, baseUrl, verifiedByEmail) {
     const pdfRel = `${subRel}/${pdfFile.getName()}`;
     const pdfUrl = pdfFile.getUrl();
 
-    // Record / Update Nomor Induk Surat (match by nomor_ajuan, store direct Drive PDF URL!)
-    const existInduk = sheetAll_(SHEETS.NOMOR_INDUK_SURAT).find(
-      (n) => String(n.nomor_ajuan) === String(sub.nomor_ajuan)
-    );
+    // Record / Update Nomor Induk Surat (append directly for brand-new issuance to avoid full ledger read!)
+    const existInduk = sub.nomor_induk
+      ? sheetAll_(SHEETS.NOMOR_INDUK_SURAT).find((n) => String(n.nomor_ajuan) === String(sub.nomor_ajuan))
+      : null;
     const judulSurat = `${letter.nama_surat} - ${sub.nama_pemohon}`;
     if (existInduk) {
       sheetUpdateBy_(SHEETS.NOMOR_INDUK_SURAT, "id", existInduk.id, {

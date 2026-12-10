@@ -180,7 +180,11 @@ export function AppProvider({ children }) {
     }
     (async () => {
       try {
-        await Promise.all([refreshPublicData(false), refreshAuth()]);
+        const jobs = [];
+        // Skip heavy bootstrap roundtrip when SWR cache is still fresh (<2 min)
+        if (!cached?.fresh) jobs.push(refreshPublicData(false));
+        if (getAuthToken()) jobs.push(refreshAuth());
+        await Promise.all(jobs);
       } catch (_) {
         // Keep cached view if background revalidate has transient error
       } finally {

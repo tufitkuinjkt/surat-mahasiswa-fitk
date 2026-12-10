@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Download, ExternalLink, History, Plus, RotateCcw } from "lucide-react";
 import { useApp } from "../context/AppContext";
 import { apiRequest } from "../lib/api";
@@ -7,31 +7,42 @@ import Button from "../components/ui/Button";
 import { StatusBadge } from "../components/ui/Badge";
 import { FadeUp } from "../components/ui/Motion";
 
+let _MINE_HISTORY_CACHE = null;
+
 export default function MyHistoryPage() {
-  const { letters, openLetterForm, formModalState, navigate } = useApp();
-  const [rows, setRows] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const { user, letters, openLetterForm, formModalState, navigate } = useApp();
+  const [rows, setRows] = useState(() =>
+    _MINE_HISTORY_CACHE?.uid === user?.id ? _MINE_HISTORY_CACHE.rows : []
+  );
+  const [loading, setLoading] = useState(() => _MINE_HISTORY_CACHE?.uid !== user?.id);
+  const inFlightRef = useRef(false);
 
   const loadMine = async (silent = false) => {
-    if (!silent) setLoading(true);
+    if (inFlightRef.current && silent) return;
+    inFlightRef.current = true;
+    const hasWarm = _MINE_HISTORY_CACHE?.uid === user?.id;
+    if (!silent && !hasWarm) setLoading(true);
     try {
-      const d = await apiRequest("/api/submissions/mine", { silent });
-      setRows(d.submissions || []);
+      const d = await apiRequest("/api/submissions/mine", { silent: silent || hasWarm });
+      const list = d.submissions || [];
+      _MINE_HISTORY_CACHE = { uid: user?.id, rows: list };
+      setRows(list);
     } finally {
+      inFlightRef.current = false;
       if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
-    loadMine(false);
-  }, []);
+    loadMine(_MINE_HISTORY_CACHE?.uid === user?.id);
+  }, [user?.id]);
 
   useEffect(() => {
     const id = setInterval(() => {
       if (document.visibilityState === "visible" && !formModalState?.open) {
         loadMine(true).catch(() => {});
       }
-    }, 3500);
+    }, 25000);
     return () => clearInterval(id);
   }, [formModalState?.open]);
 

@@ -8,9 +8,81 @@ import Badge from "../ui/Badge";
 import { FieldLabel, Input, Select, Textarea } from "../ui/Input";
 
 const _WILAYAH_LOCAL_CACHE = {};
+let _WILAYAH_STATIC_TREE = null;
+let _WILAYAH_STATIC_PROMISE = null;
+
+async function getStaticWilayahTree() {
+  if (_WILAYAH_STATIC_TREE) return _WILAYAH_STATIC_TREE;
+  if (!_WILAYAH_STATIC_PROMISE) {
+    _WILAYAH_STATIC_PROMISE = (async () => {
+      try {
+        const res = await fetch("/data/wilayah_tree.json", { cache: "force-cache" });
+        if (res.ok) {
+          const parsed = await res.json();
+          if (parsed && typeof parsed === "object" && Object.keys(parsed).length > 0) {
+            _WILAYAH_STATIC_TREE = parsed;
+            return parsed;
+          }
+        }
+      } catch (_) {}
+      return null;
+    })();
+  }
+  return _WILAYAH_STATIC_PROMISE;
+}
+
 async function fetchWilayahCached(level, params = {}) {
   const qs = new URLSearchParams({ level, ...params }).toString();
   if (_WILAYAH_LOCAL_CACHE[qs]) return _WILAYAH_LOCAL_CACHE[qs];
+
+  // Fast path: static Cloudflare CDN JSON tree (0ms cascading after initial cached load)
+  const tree = await getStaticWilayahTree();
+  if (tree) {
+    let items = [];
+    if (level === "prov") items = Object.keys(tree).sort();
+    else if (level === "kab" && params.prov && tree[params.prov]) {
+      items = Object.keys(tree[params.prov]).sort();
+    } else if (level === "kec" && params.prov && params.kab && tree[params.prov]?.[params.kab]) {
+      items = Object.keys(tree[params.prov][params.kab]).sort();
+    } else if (
+      params.prov &&
+      params.kab &&
+      params.kec &&
+      tree[params.prov]?.[params.kab]?.[params.kec]
+    ) {
+      items = tree[params.prov][params.kab][params.kec].slice().sort();
+    }
+    _WILAYAH_LOCAL_CACHE[qs] = items;
+    return items;
+  }
+
+  // Fallback for embedded GAS or API-only mode: request entire province subtree once on kab
+  if (level === "kab" && params.prov) {
+    try {
+      const subRes = await apiRequest(
+        `/api/masters/wilayah?${new URLSearchParams({ level: "subtree", prov: params.prov }).toString()}`,
+        { silent: true }
+      );
+      if (subRes?.kabMap && typeof subRes.kabMap === "object") {
+        const kabList = Object.keys(subRes.kabMap).sort();
+        _WILAYAH_LOCAL_CACHE[qs] = kabList;
+        kabList.forEach((kb) => {
+          const kecMap = subRes.kabMap[kb] || {};
+          const kecList = Object.keys(kecMap).sort();
+          _WILAYAH_LOCAL_CACHE[
+            new URLSearchParams({ level: "kec", prov: params.prov, kab: kb }).toString()
+          ] = kecList;
+          kecList.forEach((kc) => {
+            _WILAYAH_LOCAL_CACHE[
+              new URLSearchParams({ level: "kel", prov: params.prov, kab: kb, kec: kc }).toString()
+            ] = (kecMap[kc] || []).slice().sort();
+          });
+        });
+        return kabList;
+      }
+    } catch (_) {}
+  }
+
   const d = await apiRequest(`/api/masters/wilayah?${qs}`, { silent: true });
   const items = d.items || [];
   _WILAYAH_LOCAL_CACHE[qs] = items;

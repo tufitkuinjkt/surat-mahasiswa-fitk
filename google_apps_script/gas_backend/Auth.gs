@@ -42,6 +42,9 @@ function enrichUserRow_(uRow) {
 function getAuthUserFromToken_(token) {
   const cleanTok = String(token || "").trim();
   if (!cleanTok) return null;
+  const cachedUser = getCachedSessionUser_(cleanTok);
+  if (cachedUser) return cachedUser;
+
   const nowSec = Math.floor(Date.now() / 1000);
   const sess = sheetAll_(SHEETS.SESSIONS).find(
     (s) => s.token === cleanTok && Number(s.expires_at) > nowSec
@@ -50,7 +53,9 @@ function getAuthUserFromToken_(token) {
   const user = sheetAll_(SHEETS.USERS).find(
     (u) => Number(u.id) === Number(sess.user_id) && u.status === "ACTIVE"
   );
-  return enrichUserRow_(user);
+  const enriched = enrichUserRow_(user);
+  if (enriched) cacheSessionUser_(cleanTok, enriched, sess.expires_at);
+  return enriched;
 }
 
 function handleLogin_(body) {
@@ -78,8 +83,10 @@ function handleLogin_(body) {
     expires_at: expSec,
     created_at: nowStr_(),
   });
+  const enriched = enrichUserRow_(user);
+  cacheSessionUser_(tok, enriched, expSec);
   logAudit_(user.email, user.role_code, "LOGIN", user.email, "Berhasil masuk");
-  return { status: 200, data: { token: tok, user: enrichUserRow_(user) } };
+  return { status: 200, data: { token: tok, user: enriched } };
 }
 
 function handleRegister_(body) {
@@ -121,7 +128,7 @@ function handleRegister_(body) {
       status: "PENDING",
       created_at: nowStr_(),
     });
-    invalidatePublicCaches_();
+    invalidatePublicCaches_(true);
     sendEmailAndLog_(
       email,
       "[Persuratan FITK] Pendaftaran Akun Diterima (Menunggu Verifikasi)",
