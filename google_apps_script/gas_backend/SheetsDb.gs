@@ -532,9 +532,22 @@ function nextIdFor_(sheetName) {
   return maxId + 1;
 }
 
-function sheetAppend_(sheetName, obj) {
+function getOrCreateSheet_(sheetName) {
   const ss = getSpreadsheet_();
-  const sh = ss.getSheetByName(sheetName);
+  let sh = ss.getSheetByName(sheetName);
+  if (!sh) {
+    sh = ss.insertSheet(sheetName);
+    const cols = SHEET_SCHEMAS[sheetName];
+    if (cols && cols.length) {
+      sh.getRange(1, 1, 1, cols.length).setValues([cols]);
+      sh.setFrozenRows(1);
+    }
+  }
+  return sh;
+}
+
+function sheetAppend_(sheetName, obj) {
+  const sh = getOrCreateSheet_(sheetName);
   const cols = SHEET_SCHEMAS[sheetName];
   const payload = { ...obj };
   if (cols.includes("id") && !payload.id) {
@@ -547,8 +560,7 @@ function sheetAppend_(sheetName, obj) {
 }
 
 function sheetReplaceAll_(sheetName, objectsList) {
-  const ss = getSpreadsheet_();
-  const sh = ss.getSheetByName(sheetName);
+  const sh = getOrCreateSheet_(sheetName);
   const cols = SHEET_SCHEMAS[sheetName];
   const lastRow = sh.getLastRow();
   if (lastRow > 1) {
@@ -564,8 +576,7 @@ function sheetReplaceAll_(sheetName, objectsList) {
 }
 
 function sheetUpdateBy_(sheetName, matchCol, matchVal, patchObj) {
-  const ss = getSpreadsheet_();
-  const sh = ss.getSheetByName(sheetName);
+  const sh = getOrCreateSheet_(sheetName);
   const cols = SHEET_SCHEMAS[sheetName];
   const rows = sheetAll_(sheetName);
   let updated = 0;
@@ -583,8 +594,7 @@ function sheetUpdateBy_(sheetName, matchCol, matchVal, patchObj) {
 
 function sheetAppendBatch_(sheetName, objectsList) {
   if (!objectsList || objectsList.length === 0) return [];
-  const ss = getSpreadsheet_();
-  const sh = ss.getSheetByName(sheetName);
+  const sh = getOrCreateSheet_(sheetName);
   const cols = SHEET_SCHEMAS[sheetName];
   const hasId = cols.includes("id");
   let nextId = hasId ? nextIdFor_(sheetName) : 1;
@@ -604,8 +614,7 @@ function sheetAppendBatch_(sheetName, objectsList) {
 }
 
 function sheetDeleteBy_(sheetName, matchCol, matchVal) {
-  const ss = getSpreadsheet_();
-  const sh = ss.getSheetByName(sheetName);
+  const sh = getOrCreateSheet_(sheetName);
   const rows = sheetAll_(sheetName).filter((r) => String(r[matchCol]) === String(matchVal));
   // Delete bottom-up so row indices don't shift
   rows.sort((a, b) => b._rowIndex - a._rowIndex);
