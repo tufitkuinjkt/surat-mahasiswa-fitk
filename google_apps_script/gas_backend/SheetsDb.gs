@@ -307,6 +307,88 @@ function invalidateSheetCache_(sheetName) {
   delete _SHEET_MEM_CACHE[sheetName];
 }
 
+function clearAllSheetMemCache_() {
+  Object.keys(_SHEET_MEM_CACHE).forEach((k) => delete _SHEET_MEM_CACHE[k]);
+}
+
+function syncMasterSheetsAndAutoIds_() {
+  clearAllSheetMemCache_();
+  invalidatePublicCaches_(false);
+  const ss = getSpreadsheet_();
+  const targetSheets = [
+    SHEETS.MASTER_PRODI,
+    SHEETS.MASTER_KAPRODI,
+    SHEETS.MASTER_DOSEN,
+    SHEETS.MASTER_PEJABAT,
+    SHEETS.CUSTOM_MASTERS,
+    SHEETS.CUSTOM_MASTER_ITEMS,
+    SHEETS.LETTER_TYPES,
+    SHEETS.FORM_FIELDS,
+    SHEETS.FORM_TABLE_COLUMNS,
+  ];
+  let autoAssignedCount = 0;
+
+  targetSheets.forEach((sheetName) => {
+    const sh = ss.getSheetByName(sheetName);
+    if (!sh) return;
+    const lastRow = sh.getLastRow();
+    const cols = SHEET_SCHEMAS[sheetName] || [];
+    if (lastRow <= 1 || cols.length === 0) return;
+
+    const idIdx = cols.indexOf("id");
+    const statusIdx = cols.indexOf("status");
+    const activeIdx = cols.indexOf("is_active");
+    const prodiNmIdx = cols.indexOf("nama_prodi");
+    const prodiSkIdx = cols.indexOf("singkatan");
+    const prodiUpperIdx = cols.indexOf("nama_lengkap_upper");
+
+    const range = sh.getRange(2, 1, lastRow - 1, cols.length);
+    const matrix = range.getValues();
+    let maxId = 0;
+    matrix.forEach((rowArr) => {
+      if (idIdx >= 0) {
+        const n = Number(rowArr[idIdx] || 0);
+        if (!isNaN(n) && n > maxId) maxId = n;
+      }
+    });
+
+    let dirty = false;
+    matrix.forEach((rowArr) => {
+      const hasData = rowArr.some((v, idx) => idx !== idIdx && v !== "" && v !== null && v !== undefined);
+      if (!hasData) return;
+
+      if (idIdx >= 0 && (rowArr[idIdx] === "" || rowArr[idIdx] === null || rowArr[idIdx] === undefined || isNaN(Number(rowArr[idIdx])) || Number(rowArr[idIdx]) <= 0)) {
+        maxId += 1;
+        rowArr[idIdx] = maxId;
+        autoAssignedCount += 1;
+        dirty = true;
+      }
+      if (statusIdx >= 0 && (rowArr[statusIdx] === "" || rowArr[statusIdx] === null)) {
+        rowArr[statusIdx] = "Aktif";
+        dirty = true;
+      }
+      if (activeIdx >= 0 && (rowArr[activeIdx] === "" || rowArr[activeIdx] === null)) {
+        rowArr[activeIdx] = 1;
+        dirty = true;
+      }
+      if (sheetName === SHEETS.MASTER_PRODI && prodiUpperIdx >= 0 && !String(rowArr[prodiUpperIdx] || "").trim() && prodiNmIdx >= 0 && String(rowArr[prodiNmIdx] || "").trim()) {
+        const nm = String(rowArr[prodiNmIdx]).trim().toUpperCase();
+        const sk = prodiSkIdx >= 0 ? String(rowArr[prodiSkIdx] || "").trim().toUpperCase() : "";
+        rowArr[prodiUpperIdx] = sk ? `${nm} (${sk})` : nm;
+        dirty = true;
+      }
+    });
+
+    if (dirty) {
+      range.setValues(matrix);
+    }
+  });
+
+  clearAllSheetMemCache_();
+  invalidatePublicCaches_(false);
+  return { autoAssignedCount };
+}
+
 function getScriptCacheSafe_() {
   try {
     return typeof CacheService !== "undefined" ? CacheService.getScriptCache() : null;

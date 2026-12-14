@@ -5,7 +5,8 @@ import { apiRequest, applyTextCase, toIsoDateInput } from "../../lib/api";
 import Modal from "../ui/Modal";
 import Button from "../ui/Button";
 import Badge from "../ui/Badge";
-import { FieldLabel, Input, Select, Textarea } from "../ui/Input";
+import { FieldLabel, Input, Textarea } from "../ui/Input";
+import SearchableSelect, { sortOptionsAlpha } from "../ui/SearchableSelect";
 
 const _WILAYAH_LOCAL_CACHE = {};
 let _WILAYAH_STATIC_TREE = null;
@@ -93,21 +94,28 @@ function getMasterOptionsList(masters, code, jenjangFilter = null) {
   if (!masters) return [];
   if (code === "MASTER_PRODI") {
     if (jenjangFilter === "__JENJANG__") {
-      return [...new Set((masters.prodi || []).map((p) => p.jenjang))];
+      return sortOptionsAlpha((masters.prodi || []).map((p) => p.jenjang));
     }
     const list = jenjangFilter
       ? (masters.prodi || []).filter(
           (p) => String(p.jenjang || "").toLowerCase() === String(jenjangFilter).toLowerCase()
         )
       : masters.prodi || [];
-    return list.map((p) => p.nama_lengkap_upper);
+    return sortOptionsAlpha(list.map((p) => p.nama_lengkap_upper));
   }
-  if (code === "MASTER_KAPRODI") return (masters.kaprodi || []).map((k) => k.nama_kaprodi);
-  if (code === "MASTER_DOSEN") return (masters.dosen || []).map((d) => d.nama_pegawai);
+  if (code === "MASTER_KAPRODI") {
+    return sortOptionsAlpha((masters.kaprodi || []).map((k) => k.nama_kaprodi));
+  }
+  if (code === "MASTER_DOSEN") {
+    return sortOptionsAlpha((masters.dosen || []).map((d) => d.nama_pegawai));
+  }
+  if (code === "MASTER_PEJABAT") {
+    return sortOptionsAlpha((masters.pejabat || []).map((p) => p.nama_pejabat));
+  }
   const cm = masters.custom_masters?.[code];
   if (cm && cm.items) {
     const col0 = cm.columns?.[0];
-    return cm.items.map((it) => it[col0] || Object.values(it)[1] || "");
+    return sortOptionsAlpha(cm.items.map((it) => it[col0] || Object.values(it)[1] || ""));
   }
   return [];
 }
@@ -635,27 +643,23 @@ export default function DynamicFormModal({ onSuccess }) {
                                       )
                                     : getMasterOptionsList(masters, c.master_code)
                                   : JSON.parse(c.custom_options_json || "[]");
-                              const opts =
+                              const opts = sortOptionsAlpha(
                                 c.text_case && c.text_case !== "NONE"
                                   ? rawOpts.map((o) => applyTextCase(o, c.text_case))
-                                  : rawOpts;
+                                  : rawOpts
+                              );
                               return (
-                                <td key={ch} className="px-2 py-1.5 min-w-[145px] space-y-1">
-                                  <select
+                                <td key={ch} className="px-2 py-1.5 min-w-[165px] space-y-1">
+                                  <SearchableSelect
+                                    compact
                                     value={cellVal}
-                                    onChange={(e) => updateGroupCell(k, rIdx, ch, e.target.value)}
-                                    className="w-full border border-slate-200 rounded-lg px-2 py-1.5 text-xs bg-white focus:outline-none focus:border-brand-500"
-                                  >
-                                    <option value="">-- Pilih --</option>
-                                    {opts.map((o) => (
-                                      <option key={o} value={o}>
-                                        {o}
-                                      </option>
-                                    ))}
-                                    {Boolean(c.allow_other) && (
-                                      <option value="__OTHER__">Lainnya (Ketik)...</option>
-                                    )}
-                                  </select>
+                                    options={opts}
+                                    placeholder="-- Pilih --"
+                                    searchPlaceholder={`Cari ${ch}...`}
+                                    allowOther={Boolean(c.allow_other)}
+                                    otherLabel="Lainnya (Ketik)..."
+                                    onChange={(chosen) => updateGroupCell(k, rIdx, ch, chosen)}
+                                  />
                                   {Boolean(c.allow_other) && cellVal === "__OTHER__" && (
                                     <input
                                       type="text"
@@ -676,10 +680,11 @@ export default function DynamicFormModal({ onSuccess }) {
                                 c.options_source === "MASTER"
                                   ? getMasterOptionsList(masters, c.master_code)
                                   : JSON.parse(c.custom_options_json || "[]");
-                              const opts =
+                              const opts = sortOptionsAlpha(
                                 c.text_case && c.text_case !== "NONE"
                                   ? rawOpts.map((o) => applyTextCase(o, c.text_case))
-                                  : rawOpts;
+                                  : rawOpts
+                              );
                               return (
                                 <td key={ch} className="px-2 py-1.5 min-w-[150px] space-y-1">
                                   <div className="flex flex-wrap gap-1.5">
@@ -853,18 +858,22 @@ export default function DynamicFormModal({ onSuccess }) {
             if (f.text_case && f.text_case !== "NONE") {
               opts = opts.map((o) => applyTextCase(o, f.text_case));
             }
-            const showFallbackSavedOpt =
-              Boolean(val) && val !== "__OTHER__" && !opts.includes(val);
+            opts = sortOptionsAlpha(opts);
 
             return (
               <FieldLabel key={f.id || k} label={f.label} required={Boolean(f.is_required)} hint={ruleHints}>
                 <div className="relative">
-                  <Select
+                  <SearchableSelect
                     value={val}
+                    options={opts}
+                    loading={isWilLoading}
                     disabled={isWilLoading}
-                    required={Boolean(f.is_required)}
-                    onChange={(e) => {
-                      const chosen = e.target.value;
+                    loadingText={`Memuat ${f.label}...`}
+                    placeholder={`-- Pilih ${f.label} --`}
+                    searchPlaceholder={`Ketik untuk mencari ${f.label}...`}
+                    allowOther={Boolean(f.allow_other)}
+                    otherLabel="Lainnya (Ketik Sendiri)..."
+                    onChange={(chosen) => {
                       if (f.master_code === "MASTER_WILAYAH") {
                         handleWilayahChange(k, chosen);
                       } else if (f.master_code === "MASTER_PRODI" && k === "Jenjang") {
@@ -874,20 +883,7 @@ export default function DynamicFormModal({ onSuccess }) {
                         updateField(k, chosen);
                       }
                     }}
-                  >
-                    <option value="">
-                      {isWilLoading ? `Memuat ${f.label}...` : `-- Pilih ${f.label} --`}
-                    </option>
-                    {showFallbackSavedOpt && <option value={val}>{val}</option>}
-                    {opts.map((o) => (
-                      <option key={o} value={o}>
-                        {o}
-                      </option>
-                    ))}
-                    {Boolean(f.allow_other) && (
-                      <option value="__OTHER__">Lainnya (Ketik Sendiri)...</option>
-                    )}
-                  </Select>
+                  />
                   {isWilLoading && (
                     <div className="mt-1.5 inline-flex items-center gap-1.5 text-[11px] font-bold text-brand-700">
                       <Loader2 className="w-3.5 h-3.5 animate-spin text-brand-600" />
@@ -921,6 +917,7 @@ export default function DynamicFormModal({ onSuccess }) {
             if (f.text_case && f.text_case !== "NONE") {
               opts = opts.map((o) => applyTextCase(o, f.text_case));
             }
+            opts = sortOptionsAlpha(opts);
             return (
               <FieldLabel key={f.id || k} label={f.label} required={Boolean(f.is_required)}>
                 <div className="flex flex-wrap gap-2.5 pt-1">
@@ -983,6 +980,7 @@ export default function DynamicFormModal({ onSuccess }) {
             if (f.text_case && f.text_case !== "NONE") {
               opts = opts.map((o) => applyTextCase(o, f.text_case));
             }
+            opts = sortOptionsAlpha(opts);
             const arrVal = Array.isArray(val) ? val : [];
             const toggleItem = (item) => {
               if (arrVal.includes(item)) updateField(k, arrVal.filter((x) => x !== item));

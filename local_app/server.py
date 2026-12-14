@@ -1899,7 +1899,22 @@ class PersuratanHandler(BaseHTTPRequestHandler):
                     self._send_json(201, {"message": "Role baru berhasil dibuat."})
                     return
 
-                # 2. Custom Database (Masters CRUD)
+                # 2. Custom Database (Masters CRUD + Hard Refresh)
+                if path == "/api/admin/sync-sheets" and method == "POST":
+                    pub = build_masters_public(conn)
+                    lets = build_active_letters(conn)
+                    self._send_json(200, {
+                        "ok": True,
+                        "message": "Refresh keras selesai! Seluruh data Master & Surat dimuat ulang langsung dari database.",
+                        "auto_assigned": 0,
+                        "bootstrap": {
+                            **pub,
+                            "letters": lets,
+                            "settings": {"portal_base_url": get_portal_base_url(conn)},
+                        },
+                    })
+                    return
+
                 if path == "/api/admin/custom-masters" and method == "POST":
                     mc = str(body.get("master_code", "")).strip().upper().replace(" ", "_")
                     if not mc.startswith("MASTER_"):
@@ -1912,32 +1927,49 @@ class PersuratanHandler(BaseHTTPRequestHandler):
                     if conn.execute("SELECT id FROM custom_masters WHERE master_code=?", (mc,)).fetchone():
                         self._send_json(400, {"error": f"Kode {mc} sudah ada."})
                         return
-                    conn.execute(
+                    cur_cm = conn.execute(
                         "INSERT INTO custom_masters (master_code, master_name, description, columns_json, is_system, created_at) VALUES (?,?,?,?,0,?)",
                         (mc, mn, body.get("description", ""), json.dumps(cols, ensure_ascii=False), now_str()),
                     )
                     log_audit(conn, u["email"], u["role_code"], "CREATE_CUSTOM_MASTER", mc, mn)
                     conn.commit()
-                    self._send_json(201, {"message": f"Custom Master '{mn}' ({mc}) berhasil dibuat."})
+                    self._send_json(201, {"ok": True, "id": cur_cm.lastrowid, "message": f"Custom Master '{mn}' ({mc}) berhasil dibuat."})
+                    return
+
+                m_cmdel = re.fullmatch(r"/api/admin/custom-masters/(\d+)", path)
+                if m_cmdel and method == "DELETE":
+                    mid = int(m_cmdel.group(1))
+                    conn.execute("DELETE FROM custom_master_items WHERE master_id=?", (mid,))
+                    conn.execute("DELETE FROM custom_masters WHERE id=?", (mid,))
+                    conn.commit()
+                    self._send_json(200, {"ok": True, "message": "Custom Master berhasil dihapus."})
                     return
 
                 m_cmi = re.fullmatch(r"/api/admin/custom-masters/(\d+)/items", path)
                 if m_cmi and method == "POST":
                     mid = int(m_cmi.group(1))
                     data_obj = body.get("data", {})
-                    conn.execute(
+                    cur_cmi = conn.execute(
                         "INSERT INTO custom_master_items (master_id, data_json, is_active, sort_order) VALUES (?,?,1,0)",
                         (mid, json.dumps(data_obj, ensure_ascii=False)),
                     )
                     conn.commit()
-                    self._send_json(201, {"message": "Data master ditambahkan."})
+                    self._send_json(201, {"ok": True, "id": cur_cmi.lastrowid, "message": "Data master ditambahkan."})
                     return
 
                 m_cmid = re.fullmatch(r"/api/admin/custom-masters/items/(\d+)", path)
+                if m_cmid and method == "PUT":
+                    conn.execute(
+                        "UPDATE custom_master_items SET data_json=? WHERE id=?",
+                        (json.dumps(body.get("data", {}), ensure_ascii=False), int(m_cmid.group(1))),
+                    )
+                    conn.commit()
+                    self._send_json(200, {"ok": True, "message": "Item master diperbarui."})
+                    return
                 if m_cmid and method == "DELETE":
                     conn.execute("DELETE FROM custom_master_items WHERE id=?", (int(m_cmid.group(1)),))
                     conn.commit()
-                    self._send_json(200, {"message": "Item master dihapus."})
+                    self._send_json(200, {"ok": True, "message": "Item master dihapus."})
                     return
 
                 if path == "/api/admin/master/prodi" and method == "POST":
@@ -1947,30 +1979,111 @@ class PersuratanHandler(BaseHTTPRequestHandler):
                     upper_nm = f"{nm.upper()} ({sk})" if sk else nm.upper()
                     kap_id = body.get("kaprodi_id") or None
                     v_uid = body.get("verifier_user_id") or None
-                    conn.execute(
+                    cur_pr = conn.execute(
                         "INSERT INTO master_prodi (jenjang, nama_prodi, singkatan, nama_lengkap_upper, kaprodi_id, verifier_user_id, status) VALUES (?,?,?,?,?,?,?)",
                         (jen, nm, sk, upper_nm, kap_id, v_uid, "Aktif"),
                     )
                     conn.commit()
-                    self._send_json(201, {"message": "Prodi ditambahkan."})
+                    self._send_json(201, {"ok": True, "id": cur_pr.lastrowid, "message": "Prodi ditambahkan."})
+                    return
+
+                m_prodi = re.fullmatch(r"/api/admin/master/prodi/(\d+)", path)
+                if m_prodi and method == "PUT":
+                    pid = int(m_prodi.group(1))
+                    cur = conn.execute("SELECT * FROM master_prodi WHERE id=?", (pid,)).fetchone()
+                    if not cur:
+                        self._send_json(404, {"error": "Prodi tidak ditemukan."})
+                        return
+                    jen = str(body.get("jenjang", cur["jenjang"])).strip()
+                    nm = str(body.get("nama_prodi", cur["nama_prodi"])).strip()
+                    sk = str(body.get("singkatan", cur["singkatan"])).strip().upper()
+                    upper_nm = f"{nm.upper()} ({sk})" if sk else nm.upper()
+                    kap_id = body.get("kaprodi_id", cur["kaprodi_id"]) or None
+                    conn.execute(
+                        "UPDATE master_prodi SET jenjang=?, nama_prodi=?, singkatan=?, nama_lengkap_upper=?, kaprodi_id=?, status=? WHERE id=?",
+                        (jen, nm, sk, upper_nm, kap_id, body.get("status", cur["status"]), pid),
+                    )
+                    conn.commit()
+                    self._send_json(200, {"ok": True, "message": "Prodi diperbarui."})
+                    return
+                if m_prodi and method == "DELETE":
+                    conn.execute("DELETE FROM master_prodi WHERE id=?", (int(m_prodi.group(1)),))
+                    conn.commit()
+                    self._send_json(200, {"ok": True, "message": "Prodi dihapus."})
                     return
 
                 if path == "/api/admin/master/kaprodi" and method == "POST":
-                    conn.execute(
+                    nip_val = str(body.get("nip_nrp") or body.get("nip") or "").strip()
+                    email_val = str(body.get("email") or body.get("email_kaprodi") or "").strip()
+                    tugas_val = str(body.get("tugas_tambahan") or "").strip()
+                    cur_kp = conn.execute(
                         "INSERT INTO master_kaprodi (nama_kaprodi, nip_nrp, tugas_tambahan, email, status) VALUES (?,?,?,?,?)",
-                        (body.get("nama_kaprodi"), body.get("nip_nrp"), body.get("tugas_tambahan"), body.get("email", ""), "Aktif"),
+                        (str(body.get("nama_kaprodi") or "").strip(), nip_val, tugas_val, email_val, "Aktif"),
                     )
                     conn.commit()
-                    self._send_json(201, {"message": "Kaprodi ditambahkan."})
+                    self._send_json(201, {"ok": True, "id": cur_kp.lastrowid, "message": "Kaprodi ditambahkan."})
+                    return
+
+                m_kap = re.fullmatch(r"/api/admin/master/kaprodi/(\d+)", path)
+                if m_kap and method == "PUT":
+                    kid = int(m_kap.group(1))
+                    cur = conn.execute("SELECT * FROM master_kaprodi WHERE id=?", (kid,)).fetchone()
+                    if not cur:
+                        self._send_json(404, {"error": "Kaprodi tidak ditemukan."})
+                        return
+                    conn.execute(
+                        "UPDATE master_kaprodi SET nama_kaprodi=?, nip_nrp=?, tugas_tambahan=?, email=?, status=? WHERE id=?",
+                        (
+                            body.get("nama_kaprodi", cur["nama_kaprodi"]),
+                            body.get("nip_nrp", body.get("nip", cur["nip_nrp"])),
+                            body.get("tugas_tambahan", cur["tugas_tambahan"]),
+                            body.get("email", body.get("email_kaprodi", cur["email"])),
+                            body.get("status", cur["status"]),
+                            kid,
+                        ),
+                    )
+                    conn.commit()
+                    self._send_json(200, {"ok": True, "message": "Kaprodi diperbarui."})
+                    return
+                if m_kap and method == "DELETE":
+                    conn.execute("DELETE FROM master_kaprodi WHERE id=?", (int(m_kap.group(1)),))
+                    conn.commit()
+                    self._send_json(200, {"ok": True, "message": "Kaprodi dihapus."})
                     return
 
                 if path == "/api/admin/master/dosen" and method == "POST":
-                    conn.execute(
+                    cur_ds = conn.execute(
                         "INSERT INTO master_dosen (nama_pegawai, status, kategori, jenis_kepegawaian) VALUES (?,?,?,?)",
-                        (body.get("nama_pegawai"), body.get("status", "Aktif"), body.get("kategori", "Dosen"), body.get("jenis_kepegawaian", "Dosen FITK")),
+                        (str(body.get("nama_pegawai") or "").strip(), body.get("status", "Aktif"), body.get("kategori", "Dosen"), body.get("jenis_kepegawaian", "Dosen FITK")),
                     )
                     conn.commit()
-                    self._send_json(201, {"message": "Dosen ditambahkan."})
+                    self._send_json(201, {"ok": True, "id": cur_ds.lastrowid, "message": "Dosen ditambahkan."})
+                    return
+
+                m_dos = re.fullmatch(r"/api/admin/master/dosen/(\d+)", path)
+                if m_dos and method == "PUT":
+                    did = int(m_dos.group(1))
+                    cur = conn.execute("SELECT * FROM master_dosen WHERE id=?", (did,)).fetchone()
+                    if not cur:
+                        self._send_json(404, {"error": "Dosen tidak ditemukan."})
+                        return
+                    conn.execute(
+                        "UPDATE master_dosen SET nama_pegawai=?, status=?, kategori=?, jenis_kepegawaian=? WHERE id=?",
+                        (
+                            body.get("nama_pegawai", cur["nama_pegawai"]),
+                            body.get("status", cur["status"]),
+                            body.get("kategori", cur["kategori"]),
+                            body.get("jenis_kepegawaian", cur["jenis_kepegawaian"]),
+                            did,
+                        ),
+                    )
+                    conn.commit()
+                    self._send_json(200, {"ok": True, "message": "Dosen diperbarui."})
+                    return
+                if m_dos and method == "DELETE":
+                    conn.execute("DELETE FROM master_dosen WHERE id=?", (int(m_dos.group(1)),))
+                    conn.commit()
+                    self._send_json(200, {"ok": True, "message": "Dosen dihapus."})
                     return
 
                 if path == "/api/admin/master/pejabat" and method == "POST":

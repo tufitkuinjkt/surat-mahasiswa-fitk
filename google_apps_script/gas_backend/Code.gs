@@ -200,23 +200,35 @@ function saveLetterFields_(letterId, fields) {
 function buildMastersPublicGas_() {
   const cached = cacheGetJson_("fitk_masters_pub_v1");
   if (cached) return cached;
-  const prodi = sheetAll_(SHEETS.MASTER_PRODI).filter((p) => p.status === "Aktif");
-  const kaprodi = sheetAll_(SHEETS.MASTER_KAPRODI).filter((k) => k.status === "Aktif");
+  const prodi = sheetAll_(SHEETS.MASTER_PRODI).filter(
+    (p) => !p.status || String(p.status).trim().toLowerCase() === "aktif"
+  );
+  const kaprodi = sheetAll_(SHEETS.MASTER_KAPRODI).filter(
+    (k) => !k.status || String(k.status).trim().toLowerCase() === "aktif"
+  );
   const dosen = sheetAll_(SHEETS.MASTER_DOSEN);
   const pejabat = sheetAll_(SHEETS.MASTER_PEJABAT);
   const cmRows = sheetAll_(SHEETS.CUSTOM_MASTERS);
   const cmItemsAll = sheetAll_(SHEETS.CUSTOM_MASTER_ITEMS);
   const customMasters = {};
   cmRows.forEach((cm) => {
+    const colsArr = parseJsonSafe_(cm.columns_json, ["Nama"]);
+    const col0 = colsArr[0] || "Nama";
     const items = cmItemsAll
-      .filter((it) => Number(it.master_id) === Number(cm.id) && Number(it.is_active) === 1)
-      .map((it) => ({ id: it.id, ...parseJsonSafe_(it.data_json, {}) }));
+      .filter((it) => Number(it.master_id) === Number(cm.id) && (it.is_active === "" || Number(it.is_active) !== 0))
+      .map((it) => {
+        let obj = parseJsonSafe_(it.data_json, null);
+        if (!obj || typeof obj !== "object") {
+          obj = { [col0]: String(it.data_json || "") };
+        }
+        return { id: it.id, ...obj };
+      });
     customMasters[cm.master_code] = {
       id: cm.id,
       code: cm.master_code,
       name: cm.master_name,
       description: cm.description,
-      columns: parseJsonSafe_(cm.columns_json, ["Nama"]),
+      columns: colsArr,
       is_system: Boolean(Number(cm.is_system)),
       items,
     };
@@ -1232,6 +1244,28 @@ function handleApiRequest_(method, path, query, body, token) {
       return { status: 201, data: { message: "Role baru berhasil dibuat." } };
     }
 
+    if (path === "/api/admin/sync-sheets" && method === "POST") {
+      const syncRes = syncMasterSheetsAndAutoIds_();
+      const pub = buildMastersPublicGas_();
+      const lets = getActiveLettersCachedGas_();
+      logAudit_(u.email, u.role_code, "HARD_REFRESH_SHEETS", "MASTERS", `auto_assigned=${syncRes.autoAssignedCount}`);
+      return {
+        status: 200,
+        data: {
+          ok: true,
+          message: syncRes.autoAssignedCount
+            ? `Refresh keras selesai! ${syncRes.autoAssignedCount} baris baru dari Google Sheet otomatis diberi ID & dimuat.`
+            : "Refresh keras selesai! Data terbaru berhasil dimuat langsung dari Google Sheet.",
+          auto_assigned: syncRes.autoAssignedCount,
+          bootstrap: {
+            ...pub,
+            letters: lets,
+            settings: { portal_base_url: getPortalUrlLazy_() },
+          },
+        },
+      };
+    }
+
     if (path === "/api/admin/custom-masters" && method === "POST") {
       let mc = String(body.master_code || "").trim().toUpperCase().replace(/\s+/g, "_");
       if (!mc.startsWith("MASTER_")) mc = "MASTER_" + mc;
@@ -1240,7 +1274,7 @@ function handleApiRequest_(method, path, query, body, token) {
       if (sheetAll_(SHEETS.CUSTOM_MASTERS).some((m) => m.master_code === mc)) {
         return { status: 400, data: { error: `Kode ${mc} sudah ada.` } };
       }
-      sheetAppend_(SHEETS.CUSTOM_MASTERS, {
+      const createdCm = sheetAppend_(SHEETS.CUSTOM_MASTERS, {
         master_code: mc,
         master_name: mn,
         description: body.description || "",
@@ -1249,26 +1283,42 @@ function handleApiRequest_(method, path, query, body, token) {
         created_at: nowStr_(),
       });
       invalidatePublicCaches_();
-      return { status: 201, data: { message: `Custom Master '${mn}' (${mc}) berhasil dibuat.` } };
+      return { status: 201, data: { ok: true, id: createdCm.id, message: `Custom Master '${mn}' (${mc}) berhasil dibuat.` } };
+    }
+
+    const mCmDel = path.match(/^\/api\/admin\/custom-masters\/(\d+)$/);
+    if (mCmDel && method === "DELETE") {
+      const mid = Number(mCmDel[1]);
+      sheetDeleteBy_(SHEETS.CUSTOM_MASTER_ITEMS, "master_id", mid);
+      sheetDeleteBy_(SHEETS.CUSTOM_MASTERS, "id", mid);
+      invalidatePublicCaches_();
+      return { status: 200, data: { ok: true, message: "Custom Master berhasil dihapus." } };
     }
 
     const mCmi = path.match(/^\/api\/admin\/custom-masters\/(\d+)\/items$/);
     if (mCmi && method === "POST") {
-      sheetAppend_(SHEETS.CUSTOM_MASTER_ITEMS, {
+      const createdCmi = sheetAppend_(SHEETS.CUSTOM_MASTER_ITEMS, {
         master_id: Number(mCmi[1]),
         data_json: JSON.stringify(body.data || {}),
         is_active: 1,
         sort_order: 0,
       });
       invalidatePublicCaches_();
-      return { status: 201, data: { message: "Data master ditambahkan." } };
+      return { status: 201, data: { ok: true, id: createdCmi.id, message: "Data master ditambahkan." } };
     }
 
-    const mCmiDel = path.match(/^\/api\/admin\/custom-masters\/items\/(\d+)$/);
-    if (mCmiDel && method === "DELETE") {
-      sheetDeleteBy_(SHEETS.CUSTOM_MASTER_ITEMS, "id", Number(mCmiDel[1]));
+    const mCmiItem = path.match(/^\/api\/admin\/custom-masters\/items\/(\d+)$/);
+    if (mCmiItem && method === "PUT") {
+      sheetUpdateBy_(SHEETS.CUSTOM_MASTER_ITEMS, "id", Number(mCmiItem[1]), {
+        data_json: JSON.stringify(body.data || {}),
+      });
       invalidatePublicCaches_();
-      return { status: 200, data: { message: "Item master dihapus." } };
+      return { status: 200, data: { ok: true, message: "Item master diperbarui." } };
+    }
+    if (mCmiItem && method === "DELETE") {
+      sheetDeleteBy_(SHEETS.CUSTOM_MASTER_ITEMS, "id", Number(mCmiItem[1]));
+      invalidatePublicCaches_();
+      return { status: 200, data: { ok: true, message: "Item master dihapus." } };
     }
 
     if (path === "/api/admin/master/prodi" && method === "POST") {
@@ -1276,7 +1326,7 @@ function handleApiRequest_(method, path, query, body, token) {
       const nm = String(body.nama_prodi || "").trim();
       const sk = String(body.singkatan || "").trim().toUpperCase();
       const upperNm = sk ? `${nm.toUpperCase()} (${sk})` : nm.toUpperCase();
-      sheetAppend_(SHEETS.MASTER_PRODI, {
+      const createdPr = sheetAppend_(SHEETS.MASTER_PRODI, {
         jenjang: jen,
         nama_prodi: nm,
         singkatan: sk,
@@ -1286,30 +1336,98 @@ function handleApiRequest_(method, path, query, body, token) {
         status: "Aktif",
       });
       invalidatePublicCaches_();
-      return { status: 201, data: { message: "Prodi ditambahkan." } };
+      return { status: 201, data: { ok: true, id: createdPr.id, message: "Prodi ditambahkan." } };
+    }
+
+    const mProdiId = path.match(/^\/api\/admin\/master\/prodi\/(\d+)$/);
+    if (mProdiId && method === "PUT") {
+      const pid = Number(mProdiId[1]);
+      const cur = sheetAll_(SHEETS.MASTER_PRODI).find((x) => Number(x.id) === pid);
+      if (!cur) return { status: 404, data: { error: "Prodi tidak ditemukan." } };
+      const jen = String(body.jenjang !== undefined ? body.jenjang : cur.jenjang || "S1").trim();
+      const nm = String(body.nama_prodi !== undefined ? body.nama_prodi : cur.nama_prodi || "").trim();
+      const sk = String(body.singkatan !== undefined ? body.singkatan : cur.singkatan || "").trim().toUpperCase();
+      const upperNm = sk ? `${nm.toUpperCase()} (${sk})` : nm.toUpperCase();
+      sheetUpdateBy_(SHEETS.MASTER_PRODI, "id", pid, {
+        jenjang: jen,
+        nama_prodi: nm,
+        singkatan: sk,
+        nama_lengkap_upper: upperNm,
+        kaprodi_id: body.kaprodi_id !== undefined ? body.kaprodi_id : cur.kaprodi_id,
+        verifier_user_id: body.verifier_user_id !== undefined ? body.verifier_user_id : cur.verifier_user_id,
+        status: body.status || cur.status || "Aktif",
+      });
+      invalidatePublicCaches_();
+      return { status: 200, data: { ok: true, message: "Prodi diperbarui." } };
+    }
+    if (mProdiId && method === "DELETE") {
+      sheetDeleteBy_(SHEETS.MASTER_PRODI, "id", Number(mProdiId[1]));
+      invalidatePublicCaches_();
+      return { status: 200, data: { ok: true, message: "Prodi dihapus." } };
     }
 
     if (path === "/api/admin/master/kaprodi" && method === "POST") {
-      sheetAppend_(SHEETS.MASTER_KAPRODI, {
-        nama_kaprodi: body.nama_kaprodi,
-        nip_nrp: body.nip_nrp,
-        tugas_tambahan: body.tugas_tambahan,
-        email: body.email || "",
+      const createdKp = sheetAppend_(SHEETS.MASTER_KAPRODI, {
+        nama_kaprodi: body.nama_kaprodi || "",
+        nip_nrp: body.nip_nrp || body.nip || "",
+        tugas_tambahan: body.tugas_tambahan || "",
+        email: body.email || body.email_kaprodi || "",
         status: "Aktif",
       });
       invalidatePublicCaches_();
-      return { status: 201, data: { message: "Kaprodi ditambahkan." } };
+      return { status: 201, data: { ok: true, id: createdKp.id, message: "Kaprodi ditambahkan." } };
+    }
+
+    const mKaprodiId = path.match(/^\/api\/admin\/master\/kaprodi\/(\d+)$/);
+    if (mKaprodiId && method === "PUT") {
+      const kid = Number(mKaprodiId[1]);
+      const cur = sheetAll_(SHEETS.MASTER_KAPRODI).find((x) => Number(x.id) === kid);
+      if (!cur) return { status: 404, data: { error: "Kaprodi tidak ditemukan." } };
+      sheetUpdateBy_(SHEETS.MASTER_KAPRODI, "id", kid, {
+        nama_kaprodi: body.nama_kaprodi !== undefined ? body.nama_kaprodi : cur.nama_kaprodi,
+        nip_nrp: body.nip_nrp !== undefined ? body.nip_nrp : (body.nip !== undefined ? body.nip : cur.nip_nrp),
+        tugas_tambahan: body.tugas_tambahan !== undefined ? body.tugas_tambahan : cur.tugas_tambahan,
+        email: body.email !== undefined ? body.email : (body.email_kaprodi !== undefined ? body.email_kaprodi : cur.email),
+        status: body.status || cur.status || "Aktif",
+      });
+      invalidatePublicCaches_();
+      return { status: 200, data: { ok: true, message: "Kaprodi diperbarui." } };
+    }
+    if (mKaprodiId && method === "DELETE") {
+      sheetDeleteBy_(SHEETS.MASTER_KAPRODI, "id", Number(mKaprodiId[1]));
+      invalidatePublicCaches_();
+      return { status: 200, data: { ok: true, message: "Kaprodi dihapus." } };
     }
 
     if (path === "/api/admin/master/dosen" && method === "POST") {
-      sheetAppend_(SHEETS.MASTER_DOSEN, {
-        nama_pegawai: body.nama_pegawai,
+      const createdDs = sheetAppend_(SHEETS.MASTER_DOSEN, {
+        nama_pegawai: body.nama_pegawai || "",
         status: body.status || "Aktif",
         kategori: body.kategori || "Dosen",
         jenis_kepegawaian: body.jenis_kepegawaian || "Dosen FITK",
       });
       invalidatePublicCaches_();
-      return { status: 201, data: { message: "Dosen ditambahkan." } };
+      return { status: 201, data: { ok: true, id: createdDs.id, message: "Dosen ditambahkan." } };
+    }
+
+    const mDosenId = path.match(/^\/api\/admin\/master\/dosen\/(\d+)$/);
+    if (mDosenId && method === "PUT") {
+      const did = Number(mDosenId[1]);
+      const cur = sheetAll_(SHEETS.MASTER_DOSEN).find((x) => Number(x.id) === did);
+      if (!cur) return { status: 404, data: { error: "Dosen tidak ditemukan." } };
+      sheetUpdateBy_(SHEETS.MASTER_DOSEN, "id", did, {
+        nama_pegawai: body.nama_pegawai !== undefined ? body.nama_pegawai : cur.nama_pegawai,
+        status: body.status !== undefined ? body.status : cur.status,
+        kategori: body.kategori !== undefined ? body.kategori : cur.kategori,
+        jenis_kepegawaian: body.jenis_kepegawaian !== undefined ? body.jenis_kepegawaian : cur.jenis_kepegawaian,
+      });
+      invalidatePublicCaches_();
+      return { status: 200, data: { ok: true, message: "Dosen diperbarui." } };
+    }
+    if (mDosenId && method === "DELETE") {
+      sheetDeleteBy_(SHEETS.MASTER_DOSEN, "id", Number(mDosenId[1]));
+      invalidatePublicCaches_();
+      return { status: 200, data: { ok: true, message: "Dosen dihapus." } };
     }
 
     if (path === "/api/admin/master/pejabat" && method === "POST") {

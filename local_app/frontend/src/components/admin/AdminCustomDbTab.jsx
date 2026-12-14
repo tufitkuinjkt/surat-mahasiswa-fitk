@@ -1,7 +1,7 @@
 import React, { useState } from "react";
-import { Database, Edit3, Plus, Search, Trash2, Upload, X } from "lucide-react";
+import { Database, Edit3, Plus, RefreshCw, Search, Trash2, Upload, X } from "lucide-react";
 import { useApp } from "../../context/AppContext";
-import { apiRequest } from "../../lib/api";
+import { apiRequest, invalidateBootstrapCache, setBootstrapCached } from "../../lib/api";
 import Card from "../ui/Card";
 import Button from "../ui/Button";
 import Badge from "../ui/Badge";
@@ -9,15 +9,17 @@ import Modal from "../ui/Modal";
 import { FieldLabel, Input, Select } from "../ui/Input";
 
 export default function AdminCustomDbTab() {
-  const { masters, refreshPublicData, toast } = useApp();
+  const { masters, setMasters, setLetters, refreshPublicData, toast } = useApp();
   const [subTab, setSubTab] = useState("prodi");
   const [wilQuery, setWilQuery] = useState("");
   const [wilRes, setWilRes] = useState(null);
+  const [dosenSearch, setDosenSearch] = useState("");
+  const [syncing, setSyncing] = useState(false);
 
   const [newMasterOpen, setNewMasterOpen] = useState(false);
   const [newMaster, setNewMaster] = useState({ master_code: "", master_name: "", columns: "Nama,Keterangan" });
 
-  const [itemModal, setItemModal] = useState({ open: false, master: null, values: {} });
+  const [itemModal, setItemModal] = useState({ open: false, master: null, editId: null, values: {} });
   const [simpleModal, setSimpleModal] = useState({ open: false, kind: "", data: {}, editId: null });
   const [saving, setSaving] = useState(false);
 
@@ -31,6 +33,27 @@ export default function AdminCustomDbTab() {
     ["wilayah", "Master Wilayah (83.762)"],
     ["custom", `Custom Master Builder (${customList.length})`],
   ];
+
+  const handleHardRefresh = async () => {
+    setSyncing(true);
+    try {
+      invalidateBootstrapCache();
+      const res = await apiRequest("/api/admin/sync-sheets", { method: "POST" });
+      if (res?.bootstrap) {
+        const { letters: bLetters = [], settings: _s, ...bMasters } = res.bootstrap;
+        setMasters(bMasters);
+        setLetters(bLetters);
+        setBootstrapCached(res.bootstrap);
+      } else {
+        await refreshPublicData(true);
+      }
+      toast(res.message || "Refresh keras selesai! Data terbaru dari Google Sheet dimuat.");
+    } catch (err) {
+      toast(err.message, "err");
+    } finally {
+      setSyncing(false);
+    }
+  };
 
   const handleWilayahSearch = async (e) => {
     e?.preventDefault();
@@ -55,24 +78,46 @@ export default function AdminCustomDbTab() {
       toast(res.message);
       setNewMasterOpen(false);
       setNewMaster({ master_code: "", master_name: "", columns: "Nama,Keterangan" });
-      await refreshPublicData();
+      await refreshPublicData(true);
     } catch (err) {
       toast(err.message, "err");
     }
   };
 
-  const handleAddItem = async (e) => {
-    e.preventDefault();
+  const handleDeleteCustomMaster = async (cm) => {
+    if (!window.confirm(`Hapus Custom Master "${cm.name}" beserta seluruh datanya?`)) return;
     try {
-      await apiRequest(`/api/admin/custom-masters/${itemModal.master.id}/items`, {
-        method: "POST",
-        body: { data: itemModal.values },
-      });
-      toast("Item master berhasil ditambahkan.");
-      setItemModal({ open: false, master: null, values: {} });
-      await refreshPublicData();
+      const res = await apiRequest(`/api/admin/custom-masters/${cm.id}`, { method: "DELETE" });
+      toast(res.message || "Custom Master dihapus.");
+      await refreshPublicData(true);
     } catch (err) {
       toast(err.message, "err");
+    }
+  };
+
+  const handleAddOrEditItem = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      if (itemModal.editId) {
+        await apiRequest(`/api/admin/custom-masters/items/${itemModal.editId}`, {
+          method: "PUT",
+          body: { data: itemModal.values },
+        });
+        toast("Item master berhasil diperbarui.");
+      } else {
+        await apiRequest(`/api/admin/custom-masters/${itemModal.master.id}/items`, {
+          method: "POST",
+          body: { data: itemModal.values },
+        });
+        toast("Item master berhasil ditambahkan.");
+      }
+      setItemModal({ open: false, master: null, editId: null, values: {} });
+      await refreshPublicData(true);
+    } catch (err) {
+      toast(err.message, "err");
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -81,7 +126,7 @@ export default function AdminCustomDbTab() {
     try {
       await apiRequest(`/api/admin/custom-masters/items/${itemId}`, { method: "DELETE" });
       toast("Item dihapus.");
-      await refreshPublicData();
+      await refreshPublicData(true);
     } catch (err) {
       toast(err.message, "err");
     }
@@ -91,12 +136,12 @@ export default function AdminCustomDbTab() {
     e.preventDefault();
     setSaving(true);
     try {
-      const isEditPejabat = simpleModal.kind === "pejabat" && simpleModal.editId;
-      const url = isEditPejabat
-        ? `/api/admin/master/pejabat/${simpleModal.editId}`
+      const isEdit = Boolean(simpleModal.editId);
+      const url = isEdit
+        ? `/api/admin/master/${simpleModal.kind}/${simpleModal.editId}`
         : `/api/admin/master/${simpleModal.kind}`;
       await apiRequest(url, {
-        method: isEditPejabat ? "PUT" : "POST",
+        method: isEdit ? "PUT" : "POST",
         body: simpleModal.data,
       });
       toast("Data master berhasil disimpan.");
@@ -109,11 +154,11 @@ export default function AdminCustomDbTab() {
     }
   };
 
-  const handleDeletePejabat = async (p) => {
-    if (!window.confirm(`Hapus pejabat ${p.nama_pejabat} (${p.kode})?`)) return;
+  const handleDeleteMasterRow = async (kind, id, labelText) => {
+    if (!window.confirm(`Hapus data ${kind.toUpperCase()} "${labelText}"?`)) return;
     try {
-      await apiRequest(`/api/admin/master/pejabat/${p.id}`, { method: "DELETE" });
-      toast("Pejabat berhasil dihapus.");
+      await apiRequest(`/api/admin/master/${kind}/${id}`, { method: "DELETE" });
+      toast(`Data ${kind} berhasil dihapus.`);
       await refreshPublicData(true);
     } catch (err) {
       toast(err.message, "err");
@@ -122,26 +167,32 @@ export default function AdminCustomDbTab() {
 
   return (
     <Card>
-      <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3 mb-5">
-        {subTabs.map(([k, lbl]) => (
-          <button
-            key={k}
-            type="button"
-            onClick={() => setSubTab(k)}
-            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition ${
-              subTab === k
-                ? "bg-brand-600 text-white shadow-sm"
-                : "bg-slate-50 text-slate-600 hover:bg-brand-50 hover:text-brand-700"
-            }`}
-          >
-            {lbl}
-          </button>
-        ))}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3 mb-5">
+        <div className="flex flex-wrap gap-2">
+          {subTabs.map(([k, lbl]) => (
+            <button
+              key={k}
+              type="button"
+              onClick={() => setSubTab(k)}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition ${
+                subTab === k
+                  ? "bg-brand-600 text-white shadow-sm"
+                  : "bg-slate-50 text-slate-600 hover:bg-brand-50 hover:text-brand-700"
+              }`}
+            >
+              {lbl}
+            </button>
+          ))}
+        </div>
+        <Button variant="outline" size="sm" loading={syncing} onClick={handleHardRefresh}>
+          <RefreshCw className={`w-3.5 h-3.5 ${syncing ? "animate-spin" : ""}`} />
+          {syncing ? "Menyinkronkan Sheet..." : "Refresh Keras (Sync Google Sheet)"}
+        </Button>
       </div>
 
       {subTab === "prodi" && (
         <div className="space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-base font-extrabold text-slate-900">Master Program Studi</h3>
             <Button
               size="sm"
@@ -149,7 +200,8 @@ export default function AdminCustomDbTab() {
                 setSimpleModal({
                   open: true,
                   kind: "prodi",
-                  data: { jenjang: "S1", nama_prodi: "", singkatan: "" },
+                  editId: null,
+                  data: { jenjang: "S1", nama_prodi: "", singkatan: "", kaprodi_id: "", status: "Aktif" },
                 })
               }
             >
@@ -164,15 +216,47 @@ export default function AdminCustomDbTab() {
                   <th className="px-3.5 py-2.5">Program Studi</th>
                   <th className="px-3.5 py-2.5">Singkatan</th>
                   <th className="px-3.5 py-2.5">ID Kaprodi</th>
+                  <th className="px-3.5 py-2.5 text-right">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {(masters.prodi || []).map((p) => (
-                  <tr key={p.id}>
+                  <tr key={p.id} className="hover:bg-slate-50/70">
                     <td className="px-3.5 py-2.5 font-extrabold text-brand-700">{p.jenjang}</td>
                     <td className="px-3.5 py-2.5 font-semibold">{p.nama_lengkap_upper}</td>
                     <td className="px-3.5 py-2.5">{p.singkatan}</td>
                     <td className="px-3.5 py-2.5">{p.kaprodi_id || "-"}</td>
+                    <td className="px-3.5 py-2.5 text-right">
+                      <div className="inline-flex gap-1">
+                        <Button
+                          variant="outline"
+                          size="xs"
+                          onClick={() =>
+                            setSimpleModal({
+                              open: true,
+                              kind: "prodi",
+                              editId: p.id,
+                              data: {
+                                jenjang: p.jenjang || "S1",
+                                nama_prodi: p.nama_prodi || "",
+                                singkatan: p.singkatan || "",
+                                kaprodi_id: p.kaprodi_id || "",
+                                status: p.status || "Aktif",
+                              },
+                            })
+                          }
+                        >
+                          <Edit3 className="w-3 h-3" /> Edit
+                        </Button>
+                        <Button
+                          variant="danger"
+                          size="xs"
+                          onClick={() => handleDeleteMasterRow("prodi", p.id, p.nama_lengkap_upper)}
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </Button>
+                      </div>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -183,7 +267,7 @@ export default function AdminCustomDbTab() {
 
       {subTab === "kaprodi" && (
         <div className="space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-base font-extrabold text-slate-900">Master Ketua Program Studi</h3>
             <Button
               size="sm"
@@ -191,7 +275,8 @@ export default function AdminCustomDbTab() {
                 setSimpleModal({
                   open: true,
                   kind: "kaprodi",
-                  data: { nama_kaprodi: "", nip_nrp: "", tugas_tambahan: "", email: "" },
+                  editId: null,
+                  data: { nama_kaprodi: "", nip_nrp: "", tugas_tambahan: "", email: "", status: "Aktif" },
                 })
               }
             >
@@ -206,15 +291,47 @@ export default function AdminCustomDbTab() {
                   <th className="px-3.5 py-2.5">NIP / NRP</th>
                   <th className="px-3.5 py-2.5">Tugas Tambahan</th>
                   <th className="px-3.5 py-2.5">Email</th>
+                  <th className="px-3.5 py-2.5 text-right">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {(masters.kaprodi || []).map((k) => (
-                  <tr key={k.id}>
+                  <tr key={k.id} className="hover:bg-slate-50/70">
                     <td className="px-3.5 py-2.5 font-bold">{k.nama_kaprodi}</td>
                     <td className="px-3.5 py-2.5">{k.nip_nrp}</td>
                     <td className="px-3.5 py-2.5">{k.tugas_tambahan}</td>
                     <td className="px-3.5 py-2.5">{k.email}</td>
+                    <td className="px-3.5 py-2.5 text-right">
+                      <div className="inline-flex gap-1">
+                        <Button
+                          variant="outline"
+                          size="xs"
+                          onClick={() =>
+                            setSimpleModal({
+                              open: true,
+                              kind: "kaprodi",
+                              editId: k.id,
+                              data: {
+                                nama_kaprodi: k.nama_kaprodi || "",
+                                nip_nrp: k.nip_nrp || "",
+                                tugas_tambahan: k.tugas_tambahan || "",
+                                email: k.email || "",
+                                status: k.status || "Aktif",
+                              },
+                            })
+                          }
+                        >
+                          <Edit3 className="w-3 h-3" /> Edit
+                        </Button>
+                        <Button
+                          variant="danger"
+                          size="xs"
+                          onClick={() => handleDeleteMasterRow("kaprodi", k.id, k.nama_kaprodi)}
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </Button>
+                      </div>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -328,7 +445,7 @@ export default function AdminCustomDbTab() {
                           <Button
                             variant="danger"
                             size="xs"
-                            onClick={() => handleDeletePejabat(pj)}
+                            onClick={() => handleDeleteMasterRow("pejabat", pj.id, pj.nama_pejabat)}
                           >
                             <Trash2 className="w-3 h-3" />
                           </Button>
@@ -345,22 +462,32 @@ export default function AdminCustomDbTab() {
 
       {subTab === "dosen" && (
         <div className="space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-base font-extrabold text-slate-900">
               Master Dosen ({(masters.dosen || []).length} Data)
             </h3>
-            <Button
-              size="sm"
-              onClick={() =>
-                setSimpleModal({
-                  open: true,
-                  kind: "dosen",
-                  data: { nama_pegawai: "", status: "Aktif", kategori: "PNS" },
-                })
-              }
-            >
-              <Plus className="w-4 h-4" /> Tambah Dosen
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="w-56">
+                <Input
+                  placeholder="Cari nama dosen..."
+                  value={dosenSearch}
+                  onChange={(e) => setDosenSearch(e.target.value)}
+                />
+              </div>
+              <Button
+                size="sm"
+                onClick={() =>
+                  setSimpleModal({
+                    open: true,
+                    kind: "dosen",
+                    editId: null,
+                    data: { nama_pegawai: "", status: "Aktif", kategori: "PNS", jenis_kepegawaian: "Dosen FITK" },
+                  })
+                }
+              >
+                <Plus className="w-4 h-4" /> Tambah Dosen
+              </Button>
+            </div>
           </div>
           <div className="max-h-96 overflow-y-auto border border-slate-200 rounded-xl">
             <table className="w-full text-xs text-left">
@@ -370,17 +497,50 @@ export default function AdminCustomDbTab() {
                   <th className="px-3.5 py-2.5">Status</th>
                   <th className="px-3.5 py-2.5">Kategori</th>
                   <th className="px-3.5 py-2.5">Kepegawaian</th>
+                  <th className="px-3.5 py-2.5 text-right">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {(masters.dosen || []).map((d) => (
-                  <tr key={d.id}>
-                    <td className="px-3.5 py-2.5 font-bold">{d.nama_pegawai}</td>
-                    <td className="px-3.5 py-2.5">{d.status}</td>
-                    <td className="px-3.5 py-2.5">{d.kategori}</td>
-                    <td className="px-3.5 py-2.5">{d.jenis_kepegawaian}</td>
-                  </tr>
-                ))}
+                {(masters.dosen || [])
+                  .filter((d) => !dosenSearch.trim() || String(d.nama_pegawai || "").toLowerCase().includes(dosenSearch.trim().toLowerCase()))
+                  .map((d) => (
+                    <tr key={d.id} className="hover:bg-slate-50/70">
+                      <td className="px-3.5 py-2.5 font-bold">{d.nama_pegawai}</td>
+                      <td className="px-3.5 py-2.5">{d.status}</td>
+                      <td className="px-3.5 py-2.5">{d.kategori}</td>
+                      <td className="px-3.5 py-2.5">{d.jenis_kepegawaian}</td>
+                      <td className="px-3.5 py-2.5 text-right">
+                        <div className="inline-flex gap-1">
+                          <Button
+                            variant="outline"
+                            size="xs"
+                            onClick={() =>
+                              setSimpleModal({
+                                open: true,
+                                kind: "dosen",
+                                editId: d.id,
+                                data: {
+                                  nama_pegawai: d.nama_pegawai || "",
+                                  status: d.status || "Aktif",
+                                  kategori: d.kategori || "PNS",
+                                  jenis_kepegawaian: d.jenis_kepegawaian || "Dosen FITK",
+                                },
+                              })
+                            }
+                          >
+                            <Edit3 className="w-3 h-3" /> Edit
+                          </Button>
+                          <Button
+                            variant="danger"
+                            size="xs"
+                            onClick={() => handleDeleteMasterRow("dosen", d.id, d.nama_pegawai)}
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
               </tbody>
             </table>
           </div>
@@ -462,13 +622,23 @@ export default function AdminCustomDbTab() {
                       {cm.code}
                     </Badge>
                   </div>
-                  <Button
-                    size="xs"
-                    variant="success"
-                    onClick={() => setItemModal({ open: true, master: cm, values: {} })}
-                  >
-                    <Plus className="w-3.5 h-3.5" /> Tambah Data
-                  </Button>
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      size="xs"
+                      variant="success"
+                      onClick={() => setItemModal({ open: true, master: cm, editId: null, values: {} })}
+                    >
+                      <Plus className="w-3.5 h-3.5" /> Tambah Data
+                    </Button>
+                    <Button
+                      size="xs"
+                      variant="danger"
+                      onClick={() => handleDeleteCustomMaster(cm)}
+                      title="Hapus Custom Master Ini"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </Button>
+                  </div>
                 </div>
 
                 <div className="max-h-48 overflow-y-auto border border-slate-200 rounded-xl bg-white">
@@ -480,25 +650,43 @@ export default function AdminCustomDbTab() {
                             {c}
                           </th>
                         ))}
-                        <th className="px-2.5 py-2 text-right">Hapus</th>
+                        <th className="px-2.5 py-2 text-right">Aksi</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {cm.items.map((it) => (
-                        <tr key={it.id}>
+                        <tr key={it.id} className="hover:bg-slate-50/70">
                           {cm.columns.map((c) => (
                             <td key={c} className="px-2.5 py-2">
                               {it[c] || "-"}
                             </td>
                           ))}
                           <td className="px-2.5 py-2 text-right">
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteItem(it.id)}
-                              className="p-1 text-rose-500 hover:bg-rose-50 rounded-lg"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setItemModal({
+                                    open: true,
+                                    master: cm,
+                                    editId: it.id,
+                                    values: cm.columns.reduce((acc, col) => ({ ...acc, [col]: it[col] || "" }), {}),
+                                  })
+                                }
+                                className="p-1 text-brand-600 hover:bg-brand-50 rounded-lg"
+                                title="Edit Baris"
+                              >
+                                <Edit3 className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteItem(it.id)}
+                                className="p-1 text-rose-500 hover:bg-rose-50 rounded-lg"
+                                title="Hapus Baris"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       ))}
@@ -551,14 +739,14 @@ export default function AdminCustomDbTab() {
         </form>
       </Modal>
 
-      {/* Modal Add Custom Master Item */}
+      {/* Modal Add / Edit Custom Master Item */}
       <Modal
         open={itemModal.open}
-        onClose={() => setItemModal({ open: false, master: null, values: {} })}
-        title={`Tambah Data: ${itemModal.master?.name || ""}`}
+        onClose={() => setItemModal({ open: false, master: null, editId: null, values: {} })}
+        title={`${itemModal.editId ? "Edit" : "Tambah"} Data: ${itemModal.master?.name || ""}`}
         maxWidth="max-w-md"
       >
-        <form onSubmit={handleAddItem} className="space-y-4">
+        <form onSubmit={handleAddOrEditItem} className="space-y-4">
           {(itemModal.master?.columns || []).map((c) => (
             <FieldLabel key={c} label={c} required>
               <Input
@@ -573,12 +761,12 @@ export default function AdminCustomDbTab() {
           <div className="flex justify-end gap-2 pt-2">
             <Button
               variant="outline"
-              onClick={() => setItemModal({ open: false, master: null, values: {} })}
+              onClick={() => setItemModal({ open: false, master: null, editId: null, values: {} })}
             >
               Batal
             </Button>
-            <Button type="submit" variant="success">
-              Simpan Item
+            <Button type="submit" variant="success" loading={saving}>
+              {itemModal.editId ? "Simpan Perubahan" : "Simpan Item"}
             </Button>
           </div>
         </form>
@@ -629,6 +817,24 @@ export default function AdminCustomDbTab() {
                     }))
                   }
                 />
+              </FieldLabel>
+              <FieldLabel label="Kaprodi Pengampu">
+                <Select
+                  value={simpleModal.data.kaprodi_id || ""}
+                  onChange={(e) =>
+                    setSimpleModal((p) => ({
+                      ...p,
+                      data: { ...p.data, kaprodi_id: e.target.value },
+                    }))
+                  }
+                >
+                  <option value="">-- Pilih Kaprodi --</option>
+                  {(masters.kaprodi || []).map((k) => (
+                    <option key={k.id} value={k.id}>
+                      {k.nama_kaprodi}
+                    </option>
+                  ))}
+                </Select>
               </FieldLabel>
             </>
           )}

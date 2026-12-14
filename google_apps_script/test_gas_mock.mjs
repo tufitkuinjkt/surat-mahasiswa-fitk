@@ -424,6 +424,40 @@ const outboxAfterDate = callApi("GET", "/api/email-outbox");
 const oldestMail = outboxAfterDate.emails[outboxAfterDate.emails.length - 1];
 assert.equal(oldestMail.sent_at, "2026-12-14 15:41:11");
 
+// 9. Verify Custom Database per-row Edit/Delete + Hard Refresh Auto-ID Assignment for direct Google Sheet manual rows
+const ssObj = mockSheetsStore.get(scriptProps.get("FITK_SPREADSHEET_ID"));
+// Simulate admin manually typing a new Dosen row and a new Prodi row directly in Google Sheet WITHOUT id/status
+ssObj.sheets.get("MASTER_DOSEN").push(["", "Dr. Manual Sheet Dosen", "", "Dosen", "Dosen FITK"]);
+ssObj.sheets.get("MASTER_PRODI").push(["", "S1", "Prodi Manual Sheet", "PMS", "", "", "", ""]);
+
+const syncRes = callApi("POST", "/api/admin/sync-sheets", {}, admTok);
+assert.ok(syncRes.ok !== false && syncRes.bootstrap);
+assert.ok(syncRes.auto_assigned >= 2, "Manual sheet rows without ID must receive auto-assigned IDs!");
+const manualDosen = syncRes.bootstrap.dosen.find((d) => d.nama_pegawai === "Dr. Manual Sheet Dosen");
+const manualProdi = syncRes.bootstrap.prodi.find((p) => p.singkatan === "PMS");
+assert.ok(manualDosen && Number(manualDosen.id) > 0 && manualDosen.status === "Aktif");
+assert.ok(manualProdi && Number(manualProdi.id) > 0 && manualProdi.nama_lengkap_upper === "PRODI MANUAL SHEET (PMS)");
+
+// Per-row Edit & Delete on Dosen, Prodi, Kaprodi, & Custom Master Item + Delete Custom Master
+const editDos = callApi("PUT", `/api/admin/master/dosen/${manualDosen.id}`, {
+  nama_pegawai: "Dr. Manual Edited", status: "Aktif", kategori: "Dosen", jenis_kepegawaian: "Dosen Tetap"
+}, admTok);
+assert.equal(editDos.ok, true);
+assert.equal(callApi("GET", "/api/masters/public").dosen.find((d) => d.id === manualDosen.id).nama_pegawai, "Dr. Manual Edited");
+assert.equal(callApi("DELETE", `/api/admin/master/dosen/${manualDosen.id}`, {}, admTok).ok, true);
+assert.equal(callApi("DELETE", `/api/admin/master/prodi/${manualProdi.id}`, {}, admTok).ok, true);
+
+const kapAdd = callApi("POST", "/api/admin/master/kaprodi", { nama_kaprodi: "Kaprodi Temp GAS", nip_nrp: "111", tugas_tambahan: "Kaprodi Uji", email: "kt@uin.ac.id" }, admTok);
+assert.equal(callApi("PUT", `/api/admin/master/kaprodi/${kapAdd.id}`, { nama_kaprodi: "Kaprodi Edited GAS", nip_nrp: "222", tugas_tambahan: "Kaprodi Uji 2", email: "kt2@uin.ac.id" }, admTok).ok, true);
+assert.equal(callApi("DELETE", `/api/admin/master/kaprodi/${kapAdd.id}`, {}, admTok).ok, true);
+
+const cmAdd = callApi("POST", "/api/admin/custom-masters", { master_code: "GAS_CM", master_name: "Custom Temp", columns: ["Judul"] }, admTok);
+const cmItem = callApi("POST", `/api/admin/custom-masters/${cmAdd.id}/items`, { data: { Judul: "Awal" } }, admTok);
+assert.equal(callApi("PUT", `/api/admin/custom-masters/items/${cmItem.id}`, { data: { Judul: "Diubah" } }, admTok).ok, true);
+assert.equal(callApi("GET", "/api/masters/public").custom_masters.MASTER_GAS_CM.items[0].Judul, "Diubah");
+assert.equal(callApi("DELETE", `/api/admin/custom-masters/items/${cmItem.id}`, {}, admTok).ok, true);
+assert.equal(callApi("DELETE", `/api/admin/custom-masters/${cmAdd.id}`, {}, admTok).ok, true);
+
 console.log(JSON.stringify({
   gas_mock_status: "ALL_PASSED",
   prodi_imported: impRes.prodi,
@@ -431,4 +465,5 @@ console.log(JSON.stringify({
   issued_nomor_induk: subRes.nomor_induk,
   drive_pdf_url: subRes.pdf_url,
   emails_sent_via_mailapp: sentEmails.length,
+  auto_assigned_ids_on_sync: syncRes.auto_assigned,
 }, null, 2));

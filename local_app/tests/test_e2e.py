@@ -536,7 +536,52 @@ def run_all_tests() -> dict:
         _, stats_restored = cli.request("GET", "/api/admin/stats", expect_status=200)
         assert stats_restored["total_submissions"] >= 4 and stats_restored["total_letters"] == 3
 
-        results["passed"].append("4000_student_capacity_dosen_role_backup_restore_and_reset_default")
+        # 10. Custom Database per-row Edit & Delete (Prodi, Kaprodi, Dosen, Custom Master Item & Delete Master) + Sync Sheets
+        _, tmp_kap = cli.request("POST", "/api/admin/master/kaprodi", {
+            "nama_kaprodi": "Dr. Kaprodi Temp", "nip_nrp": "19880101", "tugas_tambahan": "Kaprodi Uji", "email": "ktemp@uinjkt.ac.id"
+        }, 201)
+        cli.request("PUT", f"/api/admin/master/kaprodi/{tmp_kap['id']}", {
+            "nama_kaprodi": "Dr. Kaprodi Edited", "nip_nrp": "19880102", "tugas_tambahan": "Kaprodi Uji 2", "email": "ktemp2@uinjkt.ac.id"
+        }, 200)
+
+        _, tmp_prd = cli.request("POST", "/api/admin/master/prodi", {
+            "jenjang": "S1", "nama_prodi": "Prodi Sementara", "singkatan": "PS", "kaprodi_id": tmp_kap["id"]
+        }, 201)
+        cli.request("PUT", f"/api/admin/master/prodi/{tmp_prd['id']}", {
+            "jenjang": "S2", "nama_prodi": "Prodi Diedit", "singkatan": "PD", "kaprodi_id": tmp_kap["id"]
+        }, 200)
+
+        _, tmp_dos = cli.request("POST", "/api/admin/master/dosen", {
+            "nama_pegawai": "Dr. Dosen Temp", "kategori": "Dosen", "jenis_kepegawaian": "Dosen FITK"
+        }, 201)
+        cli.request("PUT", f"/api/admin/master/dosen/{tmp_dos['id']}", {
+            "nama_pegawai": "Dr. Dosen Edited", "kategori": "Dosen", "jenis_kepegawaian": "Dosen Tetap", "status": "Aktif"
+        }, 200)
+
+        cli.request("POST", "/api/admin/custom-masters", {
+            "master_code": "TEMP_DB", "master_name": "Master Sementara", "columns": ["Nama", "Ket"]
+        }, 201)
+        _, mp_tmp = cli.request("GET", "/api/masters/public", expect_status=200)
+        tmp_cm_id = mp_tmp["custom_masters"]["MASTER_TEMP_DB"]["id"]
+        _, tmp_cm_item = cli.request("POST", f"/api/admin/custom-masters/{tmp_cm_id}/items", {
+            "data": {"Nama": "Item Awal", "Ket": "K1"}
+        }, 201)
+        cli.request("PUT", f"/api/admin/custom-masters/items/{tmp_cm_item['id']}", {
+            "data": {"Nama": "Item Diedit", "Ket": "K2"}
+        }, 200)
+        _, mp_tmp2 = cli.request("GET", "/api/masters/public", expect_status=200)
+        assert mp_tmp2["custom_masters"]["MASTER_TEMP_DB"]["items"][0]["Nama"] == "Item Diedit"
+
+        cli.request("DELETE", f"/api/admin/custom-masters/items/{tmp_cm_item['id']}", expect_status=200)
+        cli.request("DELETE", f"/api/admin/custom-masters/{tmp_cm_id}", expect_status=200)
+        cli.request("DELETE", f"/api/admin/master/dosen/{tmp_dos['id']}", expect_status=200)
+        cli.request("DELETE", f"/api/admin/master/prodi/{tmp_prd['id']}", expect_status=200)
+        cli.request("DELETE", f"/api/admin/master/kaprodi/{tmp_kap['id']}", expect_status=200)
+
+        _, sync_res = cli.request("POST", "/api/admin/sync-sheets", {}, 200)
+        assert sync_res["ok"] is True and "bootstrap" in sync_res and len(sync_res["bootstrap"]["prodi"]) == 18
+
+        results["passed"].append("4000_student_capacity_dosen_role_backup_restore_reset_and_custom_db_crud")
         results["final_nomor_induk"] = 230
         return results
 
