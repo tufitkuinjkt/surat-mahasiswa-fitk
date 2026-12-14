@@ -558,7 +558,8 @@ def generate_letter_pdf_bytes(doc: Dict) -> bytes:
         rows = tdata.get("rows", [])
         if not rows or not headers:
             return
-        usable_w = W - margin_l - margin_r
+        tbl_margin = 85.04  # 3 cm left & right balanced table margins
+        usable_w = W - tbl_margin * 2
         ncols = max(1, len(headers))
 
         # Smart proportional column widths preventing mid-word breaks on headers/codes
@@ -587,9 +588,9 @@ def generate_letter_pdf_bytes(doc: Dict) -> bytes:
                         max_word = max(max_word, len(w))
             capped_tok = min(18, max_word)
             min_data_w = (
-                min(88.0, max(32.0, max_len * 4.8 + 10.0))
+                min(94.0, max(34.0, max_len * 5.2 + 12.0))
                 if (not has_spaces and max_len <= 16)
-                else min(82.0, max(32.0, capped_tok * 4.5 + 10.0))
+                else min(86.0, max(34.0, capped_tok * 4.8 + 11.0))
             )
             mw = max(32.0, min_hdr_w, min_data_w)
             eff_len = max(len(h_txt), min(46, max_len))
@@ -606,7 +607,7 @@ def generate_letter_pdf_bytes(doc: Dict) -> bytes:
             sum_extra = sum(extra_wanted) or 1.0
             col_widths = [mins[i] + (extra_wanted[i] / sum_extra) * extra_avail for i in range(ncols)]
 
-        col_x = [margin_l]
+        col_x = [tbl_margin]
         for cw in col_widths[:-1]:
             col_x.append(col_x[-1] + cw)
 
@@ -629,28 +630,31 @@ def generate_letter_pdf_bytes(doc: Dict) -> bytes:
             cmds = new_page()
             y = H - 138.0
             if with_heading:
-                cmds.append(f"BT /F1 10 Tf {margin_l:.2f} {y:.2f} Td (Lampiran Surat Nomor : {_pdf_escape(nomor_surat)}) Tj ET")
+                cmds.append(f"BT /F1 10 Tf {tbl_margin:.2f} {y:.2f} Td (Lampiran Surat Nomor : {_pdf_escape(nomor_surat)}) Tj ET")
                 y -= 14
-                cmds.append(f"BT /F2 10 Tf {margin_l:.2f} {y:.2f} Td (Hal : {_pdf_escape(doc.get('hal', title))}) Tj ET")
+                cmds.append(f"BT /F2 10 Tf {tbl_margin:.2f} {y:.2f} Td (Hal : {_pdf_escape(doc.get('hal', title))}) Tj ET")
                 y -= 20
         elif with_heading:
             y -= 8
 
         if with_heading:
             table_title = tdata.get("title", "Daftar Lampiran Anggota")
-            cmds.append(f"BT /F2 10 Tf {margin_l:.2f} {y:.2f} Td ({_pdf_escape(table_title)}) Tj ET")
+            cmds.append(f"BT /F2 10 Tf {tbl_margin:.2f} {y:.2f} Td ({_pdf_escape(table_title)}) Tj ET")
             y -= 14
 
         def draw_table_header() -> None:
             nonlocal y
-            cmds.append(f"{accent_r:.3f} {accent_g:.3f} {accent_b:.3f} rg")
-            cmds.append(f"{margin_l:.2f} {y - header_h:.2f} {usable_w:.2f} {header_h:.2f} re f")
-            cmds.append("1 1 1 rg")
+            cmds.append("0.90 0.91 0.92 rg")
+            cmds.append(f"{tbl_margin:.2f} {y - header_h:.2f} {usable_w:.2f} {header_h:.2f} re f")
+            cmds.append("0.40 0.45 0.52 RG 0.5 w")
+            cmds.append(f"{tbl_margin:.2f} {y - header_h:.2f} {usable_w:.2f} {header_h:.2f} re S")
+            for cx_line in col_x[1:]:
+                cmds.append(f"{cx_line:.2f} {y:.2f} m {cx_line:.2f} {y - header_h:.2f} l S")
+            cmds.append("0 0 0 rg")
             for ci, hlines in enumerate(wrapped_headers):
                 hx = col_x[ci] + 4.0
                 for li, hline in enumerate(hlines):
                     cmds.append(f"BT /F2 7.5 Tf {hx:.2f} {y - 11.0 - li * 9.5:.2f} Td ({_pdf_escape(hline)}) Tj ET")
-            cmds.append("0 0 0 rg")
             y -= header_h
 
         draw_table_header()
@@ -666,10 +670,10 @@ def generate_letter_pdf_bytes(doc: Dict) -> bytes:
                 y = H - 138.0
                 draw_table_header()
             if r_idx % 2 == 1:
-                cmds.append("0.96 0.97 0.99 rg")
-                cmds.append(f"{margin_l:.2f} {y - row_h:.2f} {usable_w:.2f} {row_h:.2f} re f")
-            cmds.append("0.75 0.78 0.85 RG 0.5 w")
-            cmds.append(f"{margin_l:.2f} {y - row_h:.2f} {usable_w:.2f} {row_h:.2f} re S")
+                cmds.append("0.97 0.98 0.99 rg")
+                cmds.append(f"{tbl_margin:.2f} {y - row_h:.2f} {usable_w:.2f} {row_h:.2f} re f")
+            cmds.append("0.45 0.50 0.56 RG 0.5 w")
+            cmds.append(f"{tbl_margin:.2f} {y - row_h:.2f} {usable_w:.2f} {row_h:.2f} re S")
             for cx_line in col_x[1:]:
                 cmds.append(f"{cx_line:.2f} {y:.2f} m {cx_line:.2f} {y - row_h:.2f} l S")
             cmds.append("0 0 0 rg")

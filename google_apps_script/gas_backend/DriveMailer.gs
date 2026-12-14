@@ -419,8 +419,8 @@ function computeSmartTableColWidths_(headers, dataRows, availW, tblFontSize) {
 
     const cappedToken = Math.min(18, maxWord);
     const minDataW = (!hasSpaces && maxLen <= 16)
-      ? Math.min(88, Math.max(32, maxLen * (fSize * 0.56) + 10))
-      : Math.min(82, Math.max(32, cappedToken * (fSize * 0.52) + 10));
+      ? Math.min(94, Math.max(34, maxLen * (fSize * 0.64) + 12))
+      : Math.min(86, Math.max(34, cappedToken * (fSize * 0.56) + 11));
 
     const minW = Math.max(32, minHeaderW, minDataW);
     const effLen = Math.max(hTxt.length, Math.min(46, maxLen));
@@ -452,10 +452,10 @@ function styleDocTable_(table, headers, matrix, availW, accentHex) {
   });
   try {
     table.setBorderWidth(0.5);
-    table.setBorderColor("#64748B");
+    table.setBorderColor("#475569");
   } catch (_) {}
 
-  const hdrBg = accentHex || "#0D949E";
+  const hdrBg = "#E5E7EB";
   const numRows = table.getNumRows();
   for (let r = 0; r < numRows; r++) {
     const rowEl = table.getRow(r);
@@ -486,7 +486,7 @@ function styleDocTable_(table, headers, matrix, availW, accentHex) {
             const txt = par.editAsText();
             txt.setFontSize(tblFontSize);
             txt.setBold(isHdr);
-            txt.setForegroundColor(isHdr ? "#FFFFFF" : "#0F172A");
+            txt.setForegroundColor("#000000");
           }
         }
       } catch (_) {}
@@ -498,13 +498,13 @@ function insertTablesIntoDocBody_(body, tablesDict, accentHex) {
   const keys = Object.keys(tablesDict || {});
   if (!keys.length) return;
 
-  let availW = 475;
+  // Enforce balanced 3 cm (85.04 pt) left & right margins across page width
+  const MARGIN_3CM_PT = 85.04;
+  let availW = 425.2;
   try {
     const pgW = body.getPageWidth();
-    const mL = body.getMarginLeft();
-    const mR = body.getMarginRight();
-    if (pgW && pgW > 200) {
-      availW = Math.max(360, pgW - (mL || 56.7) - (mR || 56.7) - 6);
+    if (pgW && pgW > 240) {
+      availW = Math.max(380, Math.round((pgW - MARGIN_3CM_PT * 2) * 10) / 10);
     }
   } catch (_) {}
 
@@ -613,15 +613,15 @@ function renderHtmlTableBlock_(gname, trows, accent, withHeading) {
           ${colWidthsPct.map((w) => `<col style="width:${w.toFixed(1)}%;" />`).join("")}
         </colgroup>
         <thead>
-          <tr style="background:${accent};color:#fff;">
-            ${headers.map((h, ci) => `<th style="border:1px solid #94a3b8;padding:5px 4px;text-align:${ci === 0 ? "center" : "left"};">${h}</th>`).join("")}
+          <tr style="background:#e5e7eb;color:#000000;">
+            ${headers.map((h, ci) => `<th style="border:1px solid #475569;padding:5px 4px;color:#000000;font-weight:bold;text-align:${ci === 0 ? "center" : "left"};">${h}</th>`).join("")}
           </tr>
         </thead>
         <tbody>
           ${matrixRows
             .map(
-              (r, ri) => `<tr style="background:${ri % 2 === 1 ? "#f8fafc" : "#ffffff"};">${r
-                .map((val, ci) => `<td style="border:1px solid #cbd5e1;padding:4px 5px;text-align:${ci === 0 ? "center" : "left"};vertical-align:middle;">${val}</td>`)
+              (r, ri) => `<tr style="background:${ri % 2 === 1 ? "#f8fafc" : "#ffffff"};color:#000000;">${r
+                .map((val, ci) => `<td style="border:1px solid #64748b;padding:4px 5px;color:#000000;text-align:${ci === 0 ? "center" : "left"};vertical-align:middle;">${val}</td>`)
                 .join("")}</tr>`
             )
             .join("")}

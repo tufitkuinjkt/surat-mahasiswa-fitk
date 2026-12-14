@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { AlertCircle, ArrowLeft, CheckCircle2, ExternalLink, Eye, FileUp, Loader2, Plus, Send, Trash2 } from "lucide-react";
+import { AlertCircle, ArrowLeft, CheckCircle2, Eye, FileUp, Loader2, Plus, Send, Trash2 } from "lucide-react";
 import { useApp } from "../../context/AppContext";
 import { apiRequest, applyTextCase, toIsoDateInput } from "../../lib/api";
 import Modal from "../ui/Modal";
@@ -775,32 +775,26 @@ export default function DynamicFormModal({ onSuccess }) {
                         </button>
                       </div>
                     )}
-                    {hasPdf && (
-                      <a
-                        href={pdfBlobUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-brand-200 text-brand-700 hover:bg-brand-100/60 font-bold text-[11px]"
-                      >
-                        <ExternalLink className="w-3.5 h-3.5" /> Buka PDF Penuh
-                      </a>
-                    )}
                   </div>
                 </div>
 
                 {resolvedMode === "pdf" && hasPdf ? (
-                  <iframe
-                    src={`${pdfBlobUrl}#toolbar=0&navpanes=0&view=FitH`}
-                    title="Preview Surat Asli 100%"
-                    className="w-full h-[64vh] rounded-2xl border border-slate-200 bg-slate-100"
-                  />
+                  <div onContextMenu={(e) => e.preventDefault()} className="select-none">
+                    <iframe
+                      src={`${pdfBlobUrl}#toolbar=0&navpanes=0&view=FitH`}
+                      title="Preview Surat Asli 100%"
+                      className="w-full h-[64vh] rounded-2xl border border-slate-200 bg-slate-100"
+                    />
+                  </div>
                 ) : resolvedMode === "html" && hasHtml ? (
-                  <iframe
-                    srcDoc={previewState.data.html_preview}
-                    sandbox="allow-same-origin"
-                    title="Preview Dokumen Template"
-                    className="w-full h-[64vh] rounded-2xl border border-slate-200 bg-white"
-                  />
+                  <div onContextMenu={(e) => e.preventDefault()} className="select-none">
+                    <iframe
+                      srcDoc={previewState.data.html_preview}
+                      sandbox="allow-same-origin"
+                      title="Preview Dokumen Template"
+                      className="w-full h-[64vh] rounded-2xl border border-slate-200 bg-white"
+                    />
+                  </div>
                 ) : (
                   <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-7 shadow-sm space-y-4 max-h-[58vh] overflow-y-auto text-slate-900 font-serif text-sm">
                     <div
@@ -865,24 +859,21 @@ export default function DynamicFormModal({ onSuccess }) {
                               <div className="overflow-x-auto border border-slate-300 rounded-lg">
                                 <table className="w-full border-collapse text-xs">
                                   <thead>
-                                    <tr
-                                      className="text-white"
-                                      style={{ backgroundColor: previewState.data.theme_color_hex || "#0D949E" }}
-                                    >
-                                      <th className="border border-slate-300 px-2 py-1.5 text-center w-9">No</th>
+                                    <tr className="bg-slate-200 text-black font-bold">
+                                      <th className="border border-slate-400 px-2 py-1.5 text-center w-9">No</th>
                                       {cols.map((c) => (
-                                        <th key={c} className="border border-slate-300 px-2 py-1.5 text-left whitespace-nowrap">
+                                        <th key={c} className="border border-slate-400 px-2 py-1.5 text-left whitespace-nowrap">
                                           {c}
                                         </th>
                                       ))}
                                     </tr>
                                   </thead>
-                                  <tbody>
+                                  <tbody className="text-black">
                                     {blk.rows.map((r, rIdx) => (
                                       <tr key={rIdx} className={rIdx % 2 === 1 ? "bg-slate-50" : "bg-white"}>
-                                        <td className="border border-slate-300 px-2 py-1.5 text-center">{rIdx + 1}</td>
+                                        <td className="border border-slate-400 px-2 py-1.5 text-center">{rIdx + 1}</td>
                                         {cols.map((c) => (
-                                          <td key={c} className="border border-slate-300 px-2 py-1.5 align-top">
+                                          <td key={c} className="border border-slate-400 px-2 py-1.5 align-top">
                                             {r[c] || "-"}
                                           </td>
                                         ))}

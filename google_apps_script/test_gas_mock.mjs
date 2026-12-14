@@ -491,10 +491,11 @@ assert.ok(prevApiRes.preview.blocks.some((b) => b.type === "table" && b.name ===
 
 // Verify insertTablesIntoDocBody_ replaces {{Tabel Anggota}} inline with NO page break and proportional column widths
 const docColWidths = [];
+const docCellStyles = [];
 let pageBreakCount = 0;
 let insertedAtIdx = -1;
 const bodyChildren = [];
-const makeMockPara = (text) => {
+const makeMockPara = (text, metaRef) => {
   const p = {
     _text: text,
     getType: () => "PARAGRAPH",
@@ -503,7 +504,7 @@ const makeMockPara = (text) => {
       getText: () => p._text,
       setFontSize: () => {},
       setBold: () => {},
-      setForegroundColor: () => {},
+      setForegroundColor: (col) => { if (metaRef) metaRef.fg = col; },
     }),
     replaceText: (pat, rep) => { p._text = p._text.replace(new RegExp(pat, "g"), rep); },
     setSpacingBefore: () => p,
@@ -540,9 +541,11 @@ const mockDocBody = {
       getNumRows: () => matrix.length,
       getRow: (r) => ({
         getCell: (c) => {
-          const cp = makeMockPara(matrix[r][c]);
+          const st = { r, c, bg: "", fg: "" };
+          docCellStyles.push(st);
+          const cp = makeMockPara(matrix[r][c], st);
           return {
-            setBackgroundColor: () => {},
+            setBackgroundColor: (bg) => { st.bg = bg; },
             setPaddingTop: () => {},
             setPaddingBottom: () => {},
             setPaddingLeft: () => {},
@@ -581,6 +584,11 @@ assert.equal(bodyChildren[1].getType(), "TABLE");
 assert.ok(docColWidths[0] <= 30, `No column should be compact (~24-28pt), got ${docColWidths[0]}`);
 assert.ok(docColWidths[4] > docColWidths[0] * 3, `Program Studi column must be much wider than No column (${docColWidths[4]} vs ${docColWidths[0]})`);
 assert.ok(docColWidths[5] >= 48, `Semester column must stay wide enough not to wrap mid-word (${docColWidths[5]})`);
+const sumTblW = docColWidths.reduce((a, b) => a + b, 0);
+assert.ok(Math.abs(sumTblW - 425.2) <= 2.5, `Table total width on A4 must balance 3cm left & right (~425.2pt), got ${sumTblW}`);
+const hdrStyle = docCellStyles.find((s) => s.r === 0 && s.c === 0);
+assert.equal(hdrStyle.bg, "#E5E7EB");
+assert.equal(hdrStyle.fg, "#000000");
 
 console.log(JSON.stringify({
   gas_mock_status: "ALL_PASSED",
