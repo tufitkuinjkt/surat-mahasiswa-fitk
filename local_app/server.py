@@ -566,12 +566,19 @@ def finalize_and_publish_letter(
             ] if x
         )
 
-        def sub_vars(text: str) -> str:
+        def sub_vars(text: str, preserve_table_keys: bool = False) -> str:
             res = str(text or "")
             for pk, pv in enriched.items():
                 res = res.replace(f"{{{{{pk}}}}}", str(pv))
-            # clean unmapped placeholders gracefully
-            res = re.sub(r"\{\{[^}]+\}\}", "-", res)
+            if preserve_table_keys and tables_dict:
+                def _repl_unmapped(m: re.Match) -> str:
+                    tag = m.group(1).strip()
+                    if any(tag.lower() == str(tk).lower() for tk in tables_dict.keys()):
+                        return m.group(0)
+                    return "-"
+                res = re.sub(r"\{\{([^}]+)\}\}", _repl_unmapped, res)
+            else:
+                res = re.sub(r"\{\{[^}]+\}\}", "-", res)
             return res
 
         # Build KV rows
@@ -588,7 +595,7 @@ def finalize_and_publish_letter(
         intro_paras = [sub_vars(p) for p in tpl_cfg.get("intro", [
             "Dekan Fakultas Ilmu Tarbiyah dan Keguruan UIN Syarif Hidayatullah Jakarta menerangkan bahwa:"
         ])]
-        body_paras = [sub_vars(p) for p in tpl_cfg.get("body", [
+        body_paras = [sub_vars(p, preserve_table_keys=True) for p in tpl_cfg.get("body", [
             "adalah benar mahasiswa/civitas Fakultas Ilmu Tarbiyah dan Keguruan UIN Syarif Hidayatullah Jakarta.",
             "Demikian surat ini dibuat agar dapat dipergunakan sebagaimana mestinya."
         ])]
@@ -603,6 +610,7 @@ def finalize_and_publish_letter(
                 for idx_r, tr in enumerate(trows, 1):
                     rows_fmt.append([str(idx_r)] + [str(tr.get(h, "")) for h in headers[1:]])
                 table_data = {
+                    "key": first_key,
                     "title": f"Lampiran: {first_key}",
                     "headers": headers,
                     "rows": rows_fmt,
@@ -1413,6 +1421,201 @@ class PersuratanHandler(BaseHTTPRequestHandler):
                     conn.execute("DELETE FROM sessions WHERE token=?", (auth[7:].strip(),))
                     conn.commit()
                 self._send_json(200, {"ok": True})
+                return
+
+            # --- USER SUBMISSION PREVIEW (AUTO-APPROVE DRAFT CHECK) ---
+            if path == "/api/submissions/preview" and method == "POST":
+                if u["role_code"] in ("SUPERADMIN", "DOSEN"):
+                    self._send_json(403, {"error": "Akun Admin dan Dosen tidak diperkenankan mengisi pengajuan surat."})
+                    return
+                letter_id = body.get("letter_id")
+                letter = conn.execute("SELECT * FROM letter_types WHERE id=? AND status='Aktif'", (letter_id,)).fetchone()
+                if not letter:
+                    self._send_json(404, {"error": "Jenis surat tidak ditemukan atau nonaktif."})
+                    return
+                fields = conn.execute("SELECT * FROM form_fields WHERE letter_id=? AND status='Aktif' ORDER BY order_no", (letter["id"],)).fetchall()
+                err, clean_payload, clean_tables, _ = validate_and_normalize_submission(
+                    conn, letter, fields,
+                    body.get("payload", {}), body.get("table_rows", {}), body.get("files", {}),
+                )
+                if err:
+                    self._send_json(400, {"error": err})
+                    return
+
+                prodi_id, prodi_nama, jenjang, kap_info = resolve_prodi_and_kaprodi(conn, clean_payload, u["prodi_id"])
+                tgl_surat, bulan_romawi, bulan_2digit, tahun = format_indo_date()
+                nim_p = str(clean_payload.get("NIM Mahasiswa") or clean_payload.get("NIM") or u["nim_nip"] or "0000").strip()
+                nomor_ajuan_prev = f"{letter['kode']}-{safe_fs_name(nim_p, 14)}-DRAFT"
+
+                raw_last = get_setting(conn, "nomor_induk_last", "")
+                if raw_last != "":
+                    cur_last = int(raw_last)
+                else:
+                    row_mx = conn.execute("SELECT COALESCE(MAX(nomor_urut), 227) FROM nomor_induk_surat").fetchone()
+                    cur_last = int(row_mx[0]) if row_mx else 227
+                digits_cfg = int(get_setting(conn, "nomor_surat_digits", "0") or 0)
+                nomor_urut_fmt = format_nomor_urut(cur_last + 1, digits_cfg)
+                nomor_surat_prev = (
+                    (letter["nomor_surat_pattern"] or "B-{{NOMOR}}/F1/KM.01.3/{{BULAN_ROMAWI}}/{{TAHUN}}")
+                    .replace("{{NOMOR}}", nomor_urut_fmt)
+                    .replace("{{BULAN_ROMAWI}}", bulan_romawi)
+                    .replace("{{BULAN_ANGKA}}", bulan_2digit)
+                    .replace("{{TAHUN}}", tahun)
+                )
+
+                signer_dict = {"a_n": "a.n. Dekan", "jabatan": "", "nama": "", "nip": "-"}
+                if letter["pejabat_kode"] == "KAPRODI":
+                    signer_dict = {
+                        "a_n": "a.n. Dekan",
+                        "jabatan": f"Ketua Program Studi {prodi_nama}",
+                        "nama": kap_info["nama_kaprodi"],
+                        "nip": kap_info["nip_kaprodi"],
+                    }
+                else:
+                    pej = conn.execute("SELECT * FROM master_pejabat WHERE kode=?", (letter["pejabat_kode"],)).fetchone()
+                    if pej:
+                        signer_dict = {
+                            "a_n": pej["a_n"],
+                            "jabatan": pej["jabatan"],
+                            "nama": pej["nama_pejabat"],
+                            "nip": pej["nip"],
+                        }
+
+                enriched = dict(clean_payload)
+                enriched["Nomor Surat"] = nomor_surat_prev
+                enriched["Nomor Ajuan"] = nomor_ajuan_prev
+                enriched["Tanggal Surat"] = tgl_surat
+                enriched["Bulan"] = bulan_romawi
+                enriched["Tahun"] = tahun
+                enriched["Nama Kaprodi"] = kap_info["nama_kaprodi"]
+                enriched["NIP Kaprodi"] = kap_info["nip_kaprodi"]
+                enriched["Link View Surat"] = "(Link verifikasi QR terbit otomatis)"
+                enriched["TTL"] = f"{enriched.get('Tempat Lahir', '-')}, {enriched.get('Tanggal Lahir', '-')}"
+                enriched["JENJANG_PRODI"] = f"{enriched.get('Jenjang', '')} - {enriched.get('Program Studi', '')}".strip(" -")
+                enriched["ALAMAT_LENGKAP"] = ", ".join(
+                    x for x in [
+                        enriched.get("Alamat", ""),
+                        f"RT {enriched.get('RT', '')}/RW {enriched.get('RW', '')}" if (enriched.get("RT") or enriched.get("RW")) else "",
+                        enriched.get("Desa/Kelurahan", ""),
+                        enriched.get("Kecamatan", ""),
+                        enriched.get("Kabupaten/Kota", ""),
+                        enriched.get("Provinsi", ""),
+                        enriched.get("Kode Pos", ""),
+                    ] if x
+                )
+
+                def _map_prev_line(line_txt: str) -> str:
+                    out = str(line_txt or "")
+                    for pk, pv in enriched.items():
+                        out = out.replace(f"{{{{{pk}}}}}", str(pv))
+                    out = out.replace("{{Nama Kaprodi}}", signer_dict.get("nama") or "-")
+                    out = out.replace("{{NIP Kaprodi}}", signer_dict.get("nip") or "-")
+                    out = re.sub(r"\{\{(QR_CODE|QR Code|QR)\}\}", "[QR Code Verifikasi]", out, flags=re.IGNORECASE)
+                    return out
+
+                tpl_cfg = json.loads(letter["template_body_json"] or "{}")
+                tpl_doc_name = str(letter["template_doc_name"] or "").strip()
+                docx_lines: List[str] = []
+                if tpl_doc_name:
+                    tpl_path = os.path.join(DRIVE_ROOT, "_SYSTEM_TEMPLATES", tpl_doc_name)
+                    if os.path.isfile(tpl_path):
+                        try:
+                            with open(win_safe_path(tpl_path), "rb") as tf:
+                                _, ptxt = extract_docx_placeholders(tf.read())
+                                docx_lines = [ln.strip() for ln in ptxt.splitlines() if ln.strip()]
+                        except Exception:
+                            docx_lines = []
+
+                table_keys = list(clean_tables.keys())
+                placed_tbls = set()
+                blocks: List[Dict[str, Any]] = []
+
+                if docx_lines:
+                    for line in docx_lines:
+                        matched_gn = next(
+                            (gn for gn in table_keys if re.search(rf"\{{\{{\s*{re.escape(gn)}\s*\}}\}}", line, flags=re.IGNORECASE)),
+                            None,
+                        )
+                        if matched_gn and clean_tables.get(matched_gn):
+                            rem = re.sub(rf"\{{\{{\s*{re.escape(matched_gn)}\s*\}}\}}", "", line, flags=re.IGNORECASE).strip()
+                            if rem:
+                                blocks.append({"type": "text", "text": _map_prev_line(rem)})
+                            blocks.append({"type": "table", "name": matched_gn, "with_heading": False, "rows": clean_tables[matched_gn]})
+                            placed_tbls.add(matched_gn)
+                        else:
+                            blocks.append({"type": "text", "text": _map_prev_line(line)})
+                    for gn in table_keys:
+                        if gn not in placed_tbls and clean_tables.get(gn):
+                            blocks.append({"type": "table", "name": gn, "with_heading": True, "rows": clean_tables[gn]})
+                    self._send_json(200, {
+                        "ok": True,
+                        "preview": {
+                            "source_kind": "DOCX",
+                            "title": tpl_cfg.get("title", letter["nama_surat"]),
+                            "nomor_surat_preview": nomor_surat_prev,
+                            "nomor_ajuan_preview": nomor_ajuan_prev,
+                            "tanggal_surat": tgl_surat,
+                            "theme_color_hex": letter["theme_color_hex"],
+                            "blocks": blocks,
+                            "kv_rows": [],
+                            "signer": signer_dict,
+                            "tembusan": [],
+                            "clean_payload": clean_payload,
+                            "clean_tables": clean_tables,
+                        },
+                    })
+                    return
+
+                kv_rows = []
+                if tpl_cfg.get("kv_keys"):
+                    for lbl, key in tpl_cfg["kv_keys"]:
+                        kv_rows.append([_map_prev_line(lbl), str(enriched.get(key, "-"))])
+                else:
+                    for k, v in clean_payload.items():
+                        if k != "Email Aktif" and not str(k).endswith("__other"):
+                            kv_rows.append([k, str(enriched.get(k, v or "-"))])
+
+                intro_paras = [_map_prev_line(p) for p in tpl_cfg.get("intro", [
+                    "Dekan Fakultas Ilmu Tarbiyah dan Keguruan UIN Syarif Hidayatullah Jakarta menerangkan bahwa:"
+                ])]
+                for p in tpl_cfg.get("body", [
+                    "adalah benar mahasiswa/civitas Fakultas Ilmu Tarbiyah dan Keguruan UIN Syarif Hidayatullah Jakarta.",
+                    "Demikian surat ini dibuat agar dapat dipergunakan sebagaimana mestinya.",
+                ]):
+                    matched_gn = next(
+                        (gn for gn in table_keys if re.search(rf"\{{\{{\s*{re.escape(gn)}\s*\}}\}}", p, flags=re.IGNORECASE)),
+                        None,
+                    )
+                    if matched_gn and clean_tables.get(matched_gn):
+                        rem = re.sub(rf"\{{\{{\s*{re.escape(matched_gn)}\s*\}}\}}", "", p, flags=re.IGNORECASE).strip()
+                        if rem:
+                            blocks.append({"type": "text", "text": _map_prev_line(rem)})
+                        blocks.append({"type": "table", "name": matched_gn, "with_heading": False, "rows": clean_tables[matched_gn]})
+                        placed_tbls.add(matched_gn)
+                    else:
+                        blocks.append({"type": "text", "text": _map_prev_line(p)})
+                for gn in table_keys:
+                    if gn not in placed_tbls and clean_tables.get(gn):
+                        blocks.append({"type": "table", "name": gn, "with_heading": True, "rows": clean_tables[gn]})
+
+                self._send_json(200, {
+                    "ok": True,
+                    "preview": {
+                        "source_kind": "BUILDER",
+                        "title": tpl_cfg.get("title", letter["nama_surat"]),
+                        "nomor_surat_preview": nomor_surat_prev,
+                        "nomor_ajuan_preview": nomor_ajuan_prev,
+                        "tanggal_surat": tgl_surat,
+                        "theme_color_hex": letter["theme_color_hex"],
+                        "intro": intro_paras,
+                        "kv_rows": kv_rows,
+                        "blocks": blocks,
+                        "signer": signer_dict,
+                        "tembusan": tpl_cfg.get("tembusan", ["Dekan FITK;"]),
+                        "clean_payload": clean_payload,
+                        "clean_tables": clean_tables,
+                    },
+                })
                 return
 
             # --- USER SUBMISSION ---

@@ -7,9 +7,10 @@ valid downloadable .pdf files inside local_drive.
 
 from __future__ import annotations
 
+import re
 import zlib
 import html
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 
 # ---------------------------------------------------------------------------
@@ -546,8 +547,146 @@ def generate_letter_pdf_bytes(doc: Dict) -> bytes:
                 y -= 14.5
         y -= 6
 
-    # Body paragraphs
+    # Optional Dynamic Attachment Table helper (smart column widths + inline or post-body placement)
+    table_data = doc.get("table_data")
+    table_key = str((table_data or {}).get("key") or "").strip()
+    placed_inline_table = False
+
+    def draw_attachment_table_block(tdata: Dict[str, Any], with_heading: bool = True) -> None:
+        nonlocal cmds, y
+        headers = tdata.get("headers", [])
+        rows = tdata.get("rows", [])
+        if not rows or not headers:
+            return
+        usable_w = W - margin_l - margin_r
+        ncols = max(1, len(headers))
+
+        # Smart proportional column widths preventing mid-word breaks on headers/codes
+        mins: List[float] = []
+        ideals: List[float] = []
+        for ci in range(ncols):
+            h_txt = str(headers[ci]).strip() if ci < len(headers) else ""
+            if ci == 0 and h_txt.lower() == "no":
+                mins.append(24.0)
+                ideals.append(28.0)
+                continue
+            h_words = [w for w in h_txt.split() if w]
+            max_h_word = max((len(w) for w in h_words), default=2)
+            min_hdr_w = max_h_word * 5.0 + 10.0
+
+            max_len = len(h_txt)
+            max_word = max_h_word
+            has_spaces = " " in h_txt
+            for r in rows[:35]:
+                if ci < len(r):
+                    val = str(r[ci] or "").strip()
+                    max_len = max(max_len, len(val))
+                    if " " in val:
+                        has_spaces = True
+                    for w in val.split():
+                        max_word = max(max_word, len(w))
+            capped_tok = min(18, max_word)
+            min_data_w = (
+                min(88.0, max(32.0, max_len * 4.8 + 10.0))
+                if (not has_spaces and max_len <= 16)
+                else min(82.0, max(32.0, capped_tok * 4.5 + 10.0))
+            )
+            mw = max(32.0, min_hdr_w, min_data_w)
+            eff_len = max(len(h_txt), min(46, max_len))
+            iw = max(mw, min(185.0, eff_len * 4.2 + 14.0))
+            mins.append(mw)
+            ideals.append(iw)
+
+        sum_min = sum(mins) or 1.0
+        if sum_min >= usable_w:
+            col_widths = [(m / sum_min) * usable_w for m in mins]
+        else:
+            extra_avail = usable_w - sum_min
+            extra_wanted = [max(0.5, ideals[i] - mins[i]) for i in range(ncols)]
+            sum_extra = sum(extra_wanted) or 1.0
+            col_widths = [mins[i] + (extra_wanted[i] / sum_extra) * extra_avail for i in range(ncols)]
+
+        col_x = [margin_l]
+        for cw in col_widths[:-1]:
+            col_x.append(col_x[-1] + cw)
+
+        wrapped_headers = [
+            _wrap_text(str(headers[ci]), max(3, int((col_widths[ci] - 8) / 4.2))) or [""]
+            for ci in range(ncols)
+        ]
+        header_lines = max((len(hw) for hw in wrapped_headers), default=1)
+        header_h = 8.0 + 10.0 * header_lines
+
+        first_row = rows[0]
+        first_wrapped = [
+            _wrap_text(str(first_row[ci]) if ci < len(first_row) else "", max(3, int((col_widths[ci] - 8) / 4.1))) or [""]
+            for ci in range(ncols)
+        ]
+        first_row_h = 8.0 + 10.0 * max((len(cl) for cl in first_wrapped), default=1)
+        min_need = header_h + first_row_h + (28.0 if with_heading else 8.0)
+
+        if y - min_need < 65:
+            cmds = new_page()
+            y = H - 138.0
+            if with_heading:
+                cmds.append(f"BT /F1 10 Tf {margin_l:.2f} {y:.2f} Td (Lampiran Surat Nomor : {_pdf_escape(nomor_surat)}) Tj ET")
+                y -= 14
+                cmds.append(f"BT /F2 10 Tf {margin_l:.2f} {y:.2f} Td (Hal : {_pdf_escape(doc.get('hal', title))}) Tj ET")
+                y -= 20
+        elif with_heading:
+            y -= 8
+
+        if with_heading:
+            table_title = tdata.get("title", "Daftar Lampiran Anggota")
+            cmds.append(f"BT /F2 10 Tf {margin_l:.2f} {y:.2f} Td ({_pdf_escape(table_title)}) Tj ET")
+            y -= 14
+
+        def draw_table_header() -> None:
+            nonlocal y
+            cmds.append(f"{accent_r:.3f} {accent_g:.3f} {accent_b:.3f} rg")
+            cmds.append(f"{margin_l:.2f} {y - header_h:.2f} {usable_w:.2f} {header_h:.2f} re f")
+            cmds.append("1 1 1 rg")
+            for ci, hlines in enumerate(wrapped_headers):
+                hx = col_x[ci] + 4.0
+                for li, hline in enumerate(hlines):
+                    cmds.append(f"BT /F2 7.5 Tf {hx:.2f} {y - 11.0 - li * 9.5:.2f} Td ({_pdf_escape(hline)}) Tj ET")
+            cmds.append("0 0 0 rg")
+            y -= header_h
+
+        draw_table_header()
+        for r_idx, row in enumerate(rows):
+            wrapped_cells = [
+                _wrap_text(str(row[ci]) if ci < len(row) else "", max(3, int((col_widths[ci] - 8) / 4.1))) or [""]
+                for ci in range(ncols)
+            ]
+            row_lines = max((len(cl) for cl in wrapped_cells), default=1)
+            row_h = 8.0 + 10.0 * row_lines
+            if y - row_h < 65:
+                cmds = new_page()
+                y = H - 138.0
+                draw_table_header()
+            if r_idx % 2 == 1:
+                cmds.append("0.96 0.97 0.99 rg")
+                cmds.append(f"{margin_l:.2f} {y - row_h:.2f} {usable_w:.2f} {row_h:.2f} re f")
+            cmds.append("0.75 0.78 0.85 RG 0.5 w")
+            cmds.append(f"{margin_l:.2f} {y - row_h:.2f} {usable_w:.2f} {row_h:.2f} re S")
+            for cx_line in col_x[1:]:
+                cmds.append(f"{cx_line:.2f} {y:.2f} m {cx_line:.2f} {y - row_h:.2f} l S")
+            cmds.append("0 0 0 rg")
+            for ci, clines in enumerate(wrapped_cells):
+                cx = col_x[ci] + 4.0
+                for li, cline in enumerate(clines):
+                    cmds.append(f"BT /F1 7.5 Tf {cx:.2f} {y - 11.0 - li * 9.5:.2f} Td ({_pdf_escape(cline)}) Tj ET")
+            y -= row_h
+        y -= 10
+
+    # Body paragraphs (supporting inline {{Nama Tabel}} placeholder!)
     for p in doc.get("body_paragraphs", []):
+        p_str = str(p or "").strip()
+        if table_data and table_key and re.fullmatch(rf"\{{\{{\s*{re.escape(table_key)}\s*\}}\}}", p_str, flags=re.IGNORECASE):
+            draw_attachment_table_block(table_data, with_heading=False)
+            placed_inline_table = True
+            continue
         for ln in _wrap_text(p, 82):
             ensure_space(16)
             if ln:
@@ -621,84 +760,11 @@ def generate_letter_pdf_bytes(doc: Dict) -> bytes:
                 for cl in _wrap_text(f"- {c_item}", 42):
                     cmds.append(f"BT /F1 7.5 Tf 321 {y_right:.2f} Td ({_pdf_escape(cl)}) Tj ET")
                     y_right -= 9.5
+        y = min(y_left, y_right) - 8
 
-    # Optional Dynamic Attachment Table (e.g., Tabel Anggota Kelompok)
-    table_data = doc.get("table_data")
-    if table_data and table_data.get("rows"):
-        cmds = new_page()
-        y = H - 138.0
-        cmds.append(f"BT /F1 10 Tf {margin_l:.2f} {y:.2f} Td (Lampiran Surat Nomor : {_pdf_escape(nomor_surat)}) Tj ET")
-        y -= 14
-        cmds.append(f"BT /F2 10 Tf {margin_l:.2f} {y:.2f} Td (Hal : {_pdf_escape(doc.get('hal', title))}) Tj ET")
-        y -= 22
-        table_title = table_data.get("title", "Daftar Lampiran Anggota")
-        cmds.append(f"BT /F2 10.5 Tf {margin_l:.2f} {y:.2f} Td ({_pdf_escape(table_title)}) Tj ET")
-        y -= 18
-
-        headers = table_data.get("headers", [])
-        rows = table_data.get("rows", [])
-        usable_w = W - margin_l - margin_r
-        ncols = max(1, len(headers))
-
-        # Compute proportional column widths so narrow columns (No, NIM) don't steal space from names/prodi
-        weights: List[float] = []
-        for ci in range(ncols):
-            h_txt = str(headers[ci]) if ci < len(headers) else ""
-            if h_txt.strip().lower() == "no":
-                weights.append(2.8)
-            else:
-                sample_max = max([len(h_txt)] + [min(34, len(str(r[ci]))) for r in rows[:25] if ci < len(r)])
-                weights.append(float(max(5, min(32, sample_max))))
-        total_w_weight = sum(weights) or float(ncols)
-        col_widths = [(w / total_w_weight) * usable_w for w in weights]
-        col_x = [margin_l]
-        for cw in col_widths[:-1]:
-            col_x.append(col_x[-1] + cw)
-
-        wrapped_headers = [
-            _wrap_text(str(headers[ci]), max(3, int((col_widths[ci] - 7) / 4.3))) or [""]
-            for ci in range(ncols)
-        ]
-        header_lines = max((len(hw) for hw in wrapped_headers), default=1)
-        header_h = 8.0 + 10.0 * header_lines
-
-        def draw_table_header() -> None:
-            nonlocal y
-            cmds.append(f"{accent_r:.3f} {accent_g:.3f} {accent_b:.3f} rg")
-            cmds.append(f"{margin_l:.2f} {y - header_h:.2f} {usable_w:.2f} {header_h:.2f} re f")
-            cmds.append("1 1 1 rg")
-            for ci, hlines in enumerate(wrapped_headers):
-                hx = col_x[ci] + 4.0
-                for li, hline in enumerate(hlines):
-                    cmds.append(f"BT /F2 7.5 Tf {hx:.2f} {y - 11.0 - li * 9.5:.2f} Td ({_pdf_escape(hline)}) Tj ET")
-            cmds.append("0 0 0 rg")
-            y -= header_h
-
-        draw_table_header()
-        for r_idx, row in enumerate(rows):
-            wrapped_cells = [
-                _wrap_text(str(row[ci]) if ci < len(row) else "", max(3, int((col_widths[ci] - 7) / 4.2))) or [""]
-                for ci in range(ncols)
-            ]
-            row_lines = max((len(cl) for cl in wrapped_cells), default=1)
-            row_h = 8.0 + 10.0 * row_lines
-            if y - row_h < 65:
-                cmds = new_page()
-                y = H - 138.0
-                draw_table_header()
-            if r_idx % 2 == 1:
-                cmds.append("0.96 0.97 0.99 rg")
-                cmds.append(f"{margin_l:.2f} {y - row_h:.2f} {usable_w:.2f} {row_h:.2f} re f")
-            cmds.append("0.75 0.78 0.85 RG 0.5 w")
-            cmds.append(f"{margin_l:.2f} {y - row_h:.2f} {usable_w:.2f} {row_h:.2f} re S")
-            for cx_line in col_x[1:]:
-                cmds.append(f"{cx_line:.2f} {y:.2f} m {cx_line:.2f} {y - row_h:.2f} l S")
-            cmds.append("0 0 0 rg")
-            for ci, clines in enumerate(wrapped_cells):
-                cx = col_x[ci] + 4.0
-                for li, cline in enumerate(clines):
-                    cmds.append(f"BT /F1 7.5 Tf {cx:.2f} {y - 11.0 - li * 9.5:.2f} Td ({_pdf_escape(cline)}) Tj ET")
-            y -= row_h
+    # Optional post-body attachment table if {{key}} was not placed inline in body_paragraphs
+    if table_data and table_data.get("rows") and not placed_inline_table:
+        draw_attachment_table_block(table_data, with_heading=True)
 
     # Assemble PDF 1.4 Objects
     objs: List[bytes] = []

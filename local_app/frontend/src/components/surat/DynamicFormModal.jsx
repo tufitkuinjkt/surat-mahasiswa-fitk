@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { AlertCircle, CheckCircle2, FileUp, Loader2, Plus, Trash2 } from "lucide-react";
+import { AlertCircle, ArrowLeft, CheckCircle2, Eye, FileUp, Loader2, Plus, Send, Trash2 } from "lucide-react";
 import { useApp } from "../../context/AppContext";
 import { apiRequest, applyTextCase, toIsoDateInput } from "../../lib/api";
 import Modal from "../ui/Modal";
@@ -139,20 +139,24 @@ export default function DynamicFormModal({ onSuccess }) {
   const [wilayahOpts, setWilayahOpts] = useState({ prov: [], kab: [], kec: [], kel: [] });
   const [wilayahLoading, setWilayahLoading] = useState({ prov: false, kab: false, kec: false, kel: false });
   const [submitting, setSubmitting] = useState(false);
+  const [previewState, setPreviewState] = useState({ open: false, loading: false, data: null });
   const submittingRef = useRef(false);
   const lastInitKeyRef = useRef("");
 
   const fields = useMemo(() => letter?.fields || [], [letter]);
+  const isAutoLetter = Boolean(letter) && !Boolean(Number(letter.requires_validation)) && !reviseSub;
 
   // Initialize form state ONLY when modal opens for a letter/revision (never reset on background cache refresh)
   useEffect(() => {
     if (!open || !letter) {
       lastInitKeyRef.current = "";
+      setPreviewState({ open: false, loading: false, data: null });
       return;
     }
     const initKey = `${letter.id}:${reviseSub?.nomor_ajuan || "NEW"}`;
     if (lastInitKeyRef.current === initKey) return;
     lastInitKeyRef.current = initKey;
+    setPreviewState({ open: false, loading: false, data: null });
     const oldPayload = reviseSub
       ? reviseSub.payload || JSON.parse(reviseSub.payload_json || "{}")
       : {};
@@ -373,6 +377,196 @@ export default function DynamicFormModal({ onSuccess }) {
     });
   };
 
+  const buildMergedSubmissionBody = () => {
+    const mergedPayload = {};
+    for (const [k, v] of Object.entries(payload)) {
+      mergedPayload[k] = typeof v === "string" ? v.trim() : v;
+    }
+    for (const [k, v] of Object.entries(otherInputs)) {
+      mergedPayload[`${k}__other`] = typeof v === "string" ? v.trim() : v;
+    }
+    const filesClean = {};
+    for (const [k, f] of Object.entries(filesB64)) {
+      filesClean[k] = { name: f.name, base64: f.base64 };
+    }
+    return { mergedPayload, filesClean };
+  };
+
+  const resolveLocalValue = (rawVal, key) => {
+    if (Array.isArray(rawVal)) {
+      return rawVal
+        .map((x) => (x === "__OTHER__" ? otherInputs[key] || "" : x))
+        .filter(Boolean)
+        .join(", ");
+    }
+    if (rawVal === "__OTHER__") return String(otherInputs[key] || "").trim();
+    return String(rawVal ?? "").trim();
+  };
+
+  const buildInstantDraftPreview = () => {
+    let tplCfg = {};
+    try {
+      tplCfg =
+        typeof letter?.template_body === "object" && letter.template_body
+          ? letter.template_body
+          : JSON.parse(letter?.template_body_json || "{}");
+    } catch (_) {
+      tplCfg = {};
+    }
+
+    const cleanP = {};
+    fields.forEach((f) => {
+      if (f.category === "UPLOAD" || f.category === "COLUMN_GROUP") return;
+      const fk = f.placeholder_key;
+      cleanP[fk] = resolveLocalValue(payload[fk], fk);
+    });
+
+    const prodiStr = cleanP["Program Studi"] || "";
+    const prodiObj = (masters?.prodi || []).find(
+      (p) =>
+        String(p.nama_lengkap_upper || "").toUpperCase() === prodiStr.toUpperCase() ||
+        Number(p.id) === Number(user?.prodi_id)
+    );
+    const kapObj = prodiObj?.kaprodi_id
+      ? (masters?.kaprodi || []).find((k) => Number(k.id) === Number(prodiObj.kaprodi_id))
+      : null;
+
+    let signer = { a_n: "a.n. Dekan", jabatan: "", nama: "", nip: "-" };
+    if (letter?.pejabat_kode === "KAPRODI") {
+      signer = {
+        a_n: "a.n. Dekan",
+        jabatan: `Ketua Program Studi ${prodiStr || prodiObj?.nama_lengkap_upper || "-"}`,
+        nama: kapObj?.nama_kaprodi || "Ketua Program Studi",
+        nip: kapObj?.nip_nrp || "-",
+      };
+    } else {
+      const pej = (masters?.pejabat || []).find((p) => p.kode === letter?.pejabat_kode);
+      if (pej) {
+        signer = { a_n: pej.a_n, jabatan: pej.jabatan, nama: pej.nama_pejabat, nip: pej.nip };
+      }
+    }
+
+    const kvRows = [];
+    if (Array.isArray(tplCfg.kv_keys) && tplCfg.kv_keys.length) {
+      tplCfg.kv_keys.forEach(([lbl, key]) => {
+        kvRows.push([lbl, cleanP[key] || "-"]);
+      });
+    } else {
+      Object.entries(cleanP).forEach(([k, v]) => {
+        if (k !== "Email Aktif") kvRows.push([k, v || "-"]);
+      });
+    }
+
+    const replaceDraftVars = (txt) => {
+      let out = String(txt || "");
+      Object.entries(cleanP).forEach(([k, v]) => {
+        out = out.split(`{{${k}}}`).join(v || "-");
+      });
+      out = out.split("{{Nama Kaprodi}}").join(signer.nama || "-");
+      out = out.split("{{NIP Kaprodi}}").join(signer.nip || "-");
+      return out;
+    };
+
+    const blocks = [];
+    const tableFields = fields.filter((f) => f.category === "COLUMN_GROUP");
+    const placedTbl = {};
+    const bodyList = Array.isArray(tplCfg.body) && tplCfg.body.length
+      ? tplCfg.body
+      : ["adalah benar civitas Fakultas Ilmu Tarbiyah dan Keguruan UIN Syarif Hidayatullah Jakarta."];
+
+    bodyList.forEach((pLine) => {
+      const matched = tableFields.find((tf) =>
+        new RegExp(`\\{\\{\\s*${String(tf.placeholder_key).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\}\\}`, "i").test(pLine)
+      );
+      if (matched) {
+        const gKey = matched.placeholder_key;
+        const rowsG = (tableRows[gKey] || []).map((r) => {
+          const obj = {};
+          (matched.columns || []).forEach((col) => {
+            obj[col.col_header] = resolveLocalValue(r?.[col.col_header], col.col_header) || "-";
+          });
+          return obj;
+        });
+        if (rowsG.length) {
+          blocks.push({ type: "table", name: gKey, with_heading: false, rows: rowsG });
+          placedTbl[gKey] = true;
+          return;
+        }
+      }
+      blocks.push({ type: "text", text: replaceDraftVars(pLine) });
+    });
+
+    tableFields.forEach((tf) => {
+      const gKey = tf.placeholder_key;
+      if (placedTbl[gKey]) return;
+      const rowsG = (tableRows[gKey] || []).map((r) => {
+        const obj = {};
+        (tf.columns || []).forEach((col) => {
+          obj[col.col_header] = resolveLocalValue(r?.[col.col_header], col.col_header) || "-";
+        });
+        return obj;
+      });
+      if (rowsG.length) {
+        blocks.push({ type: "table", name: gKey, with_heading: true, rows: rowsG });
+      }
+    });
+
+    return {
+      source_kind: "DRAFT",
+      title: tplCfg.title || letter?.nama_surat,
+      nomor_surat_preview: "Nomor Surat Resmi (Preview Saat Kirim)",
+      tanggal_surat: new Date().toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" }),
+      theme_color_hex: letter?.theme_color_hex || "#0D949E",
+      intro: (tplCfg.intro || ["Dekan Fakultas Ilmu Tarbiyah dan Keguruan UIN Syarif Hidayatullah Jakarta menerangkan bahwa:"]).map(replaceDraftVars),
+      kv_rows: kvRows,
+      blocks,
+      signer,
+    };
+  };
+
+  const executeFinalSubmit = async () => {
+    if (submittingRef.current) return;
+    submittingRef.current = true;
+    setSubmitting(true);
+    try {
+      const { mergedPayload, filesClean } = buildMergedSubmissionBody();
+      const endpoint = reviseSub
+        ? `/api/submissions/${encodeURIComponent(reviseSub.nomor_ajuan)}/revise`
+        : "/api/submissions";
+
+      const res = await apiRequest(endpoint, {
+        method: "POST",
+        body: {
+          letter_id: letter.id,
+          payload: mergedPayload,
+          table_rows: tableRows,
+          files: filesClean,
+        },
+      });
+
+      closeLetterForm();
+      toast(res.message);
+      if (!import.meta.env.VITE_GAS_WEBAPP_URL) {
+        refreshOutboxCount().catch(() => {});
+      }
+      if (onSuccess) onSuccess(res);
+      if (res.status_surat === "Surat Terbit" && res.view_url) {
+        const u = new URL(res.view_url, window.location.origin);
+        navigate("surat", {
+          no: u.searchParams.get("no"),
+          sig: u.searchParams.get("sig"),
+        });
+      } else {
+        navigate("my-history");
+      }
+    } catch (err) {
+      toast(err.message, "err");
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
+    }
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (submittingRef.current) return;
@@ -435,57 +629,35 @@ export default function DynamicFormModal({ onSuccess }) {
       }
     }
 
-    submittingRef.current = true;
-    setSubmitting(true);
-    try {
-      const mergedPayload = {};
-      for (const [k, v] of Object.entries(payload)) {
-        mergedPayload[k] = typeof v === "string" ? v.trim() : v;
-      }
-      for (const [k, v] of Object.entries(otherInputs)) {
-        mergedPayload[`${k}__other`] = typeof v === "string" ? v.trim() : v;
-      }
-
-      const filesClean = {};
-      for (const [k, f] of Object.entries(filesB64)) {
-        filesClean[k] = { name: f.name, base64: f.base64 };
-      }
-
-      const endpoint = reviseSub
-        ? `/api/submissions/${encodeURIComponent(reviseSub.nomor_ajuan)}/revise`
-        : "/api/submissions";
-
-      const res = await apiRequest(endpoint, {
-        method: "POST",
-        body: {
-          letter_id: letter.id,
-          payload: mergedPayload,
-          table_rows: tableRows,
-          files: filesClean,
-        },
-      });
-
-      closeLetterForm();
-      toast(res.message);
-      if (!import.meta.env.VITE_GAS_WEBAPP_URL) {
-        refreshOutboxCount().catch(() => {});
-      }
-      if (onSuccess) onSuccess(res);
-      if (res.status_surat === "Surat Terbit" && res.view_url) {
-        const u = new URL(res.view_url, window.location.origin);
-        navigate("surat", {
-          no: u.searchParams.get("no"),
-          sig: u.searchParams.get("sig"),
+    // For auto/non-validated letters, display full Preview Surat before final submission
+    if (isAutoLetter && !previewState.open) {
+      const draftPrev = buildInstantDraftPreview();
+      setPreviewState({ open: true, loading: true, data: draftPrev });
+      try {
+        const { mergedPayload, filesClean } = buildMergedSubmissionBody();
+        const prevRes = await apiRequest("/api/submissions/preview", {
+          method: "POST",
+          body: {
+            letter_id: letter.id,
+            payload: mergedPayload,
+            table_rows: tableRows,
+            files: filesClean,
+          },
+          silent: true,
         });
-      } else {
-        navigate("my-history");
+        if (prevRes?.preview) {
+          setPreviewState({ open: true, loading: false, data: prevRes.preview });
+        } else {
+          setPreviewState((prev) => ({ ...prev, loading: false }));
+        }
+      } catch (err) {
+        setPreviewState({ open: false, loading: false, data: null });
+        toast(err.message, "err");
       }
-    } catch (err) {
-      toast(err.message, "err");
-    } finally {
-      submittingRef.current = false;
-      setSubmitting(false);
+      return;
     }
+
+    await executeFinalSubmit();
   };
 
   return (
@@ -494,17 +666,198 @@ export default function DynamicFormModal({ onSuccess }) {
       onClose={() => {
         if (!submitting) closeLetterForm();
       }}
-      title={reviseSub ? `Perbaikan Ajuan: ${reviseSub.nomor_ajuan}` : `Ajukan: ${letter.nama_surat}`}
+      title={
+        previewState.open
+          ? `Preview Surat Final: ${letter.nama_surat}`
+          : reviseSub
+          ? `Perbaikan Ajuan: ${reviseSub.nomor_ajuan}`
+          : `Ajukan: ${letter.nama_surat}`
+      }
       subtitle={
-        letter.requires_validation
+        previewState.open
+          ? "Periksa seluruh tulisan, ejaan, tanggal, dan tabel surat sebelum dikirim final."
+          : letter.requires_validation
           ? letter.verifier_type === "PRODI"
             ? "Diverifikasi otomatis oleh Verifikator / Kaprodi Program Studi"
             : "Diverifikasi oleh Tim Akademik / TU FITK"
-          : "Tanpa Validasi — Langsung terbit & kirim email otomatis"
+          : "Tanpa Validasi — Muncul preview surat terlebih dahulu sebelum terbit otomatis"
       }
       maxWidth="max-w-3xl"
     >
-      {reviseSub && (
+      {previewState.open && previewState.data ? (
+        <div className="space-y-4">
+          <div className="p-3.5 rounded-xl bg-brand-50 border border-brand-200 flex flex-wrap items-center justify-between gap-2 text-xs text-brand-900">
+            <div className="flex items-center gap-2 font-semibold">
+              {previewState.loading ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin text-brand-600 shrink-0" />
+                  <span>Memuat teks asli template & validasi server...</span>
+                </>
+              ) : (
+                <>
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>
+                    Preview siap ({previewState.data.source_kind === "GOOGLE_DOCS" ? "Teks Template Google Docs" : previewState.data.source_kind === "DOCX" ? "Teks Template DOCX" : "Format Builder Resmi"}). Pastikan tulisan & data sudah benar.
+                  </span>
+                </>
+              )}
+            </div>
+            <Badge color="brand">Terbit Otomatis</Badge>
+          </div>
+
+          <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-7 shadow-sm space-y-4 max-h-[58vh] overflow-y-auto text-slate-900 font-serif text-sm">
+            <div
+              className="text-center pb-3 border-b-2"
+              style={{ borderColor: previewState.data.theme_color_hex || "#0D949E" }}
+            >
+              <div className="text-xs font-bold tracking-wide">KEMENTERIAN AGAMA REPUBLIK INDONESIA</div>
+              <div className="text-sm font-extrabold">UIN SYARIF HIDAYATULLAH JAKARTA</div>
+              <div
+                className="text-sm font-extrabold"
+                style={{ color: previewState.data.theme_color_hex || "#0D949E" }}
+              >
+                FAKULTAS ILMU TARBIYAH DAN KEGURUAN
+              </div>
+              <div className="text-[11px] font-sans text-slate-500 mt-0.5">
+                Jl. Ir. H. Juanda No. 95 Ciputat 15412 • fitk.uinjkt.ac.id
+              </div>
+            </div>
+
+            {previewState.data.source_kind !== "GOOGLE_DOCS" && previewState.data.source_kind !== "DOCX" && (
+              <div className="text-center space-y-0.5">
+                <div className="font-bold underline text-base uppercase">{previewState.data.title}</div>
+                <div className="text-xs font-semibold text-slate-700 font-sans">
+                  Nomor: {previewState.data.nomor_surat_preview}
+                </div>
+              </div>
+            )}
+
+            {(previewState.data.intro || []).length > 0 && (
+              <div className="space-y-1.5 leading-relaxed">
+                {previewState.data.intro.map((p, i) => (
+                  <p key={i} className="whitespace-pre-line">{p}</p>
+                ))}
+              </div>
+            )}
+
+            {(previewState.data.kv_rows || []).length > 0 && (
+              <table className="w-full text-xs sm:text-sm font-serif border-collapse">
+                <tbody>
+                  {previewState.data.kv_rows.map(([lbl, v], idx) => (
+                    <tr key={idx}>
+                      <td className="py-0.5 pr-2 font-semibold align-top w-44 text-slate-700">{lbl}</td>
+                      <td className="py-0.5 pr-2 align-top w-3">:</td>
+                      <td className="py-0.5 align-top font-medium whitespace-pre-line">{v || "-"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+
+            <div className="space-y-2.5 leading-relaxed">
+              {(previewState.data.blocks || []).map((blk, idx) => {
+                if (blk.type === "table" && Array.isArray(blk.rows) && blk.rows.length > 0) {
+                  const cols = Object.keys(blk.rows[0]);
+                  return (
+                    <div key={idx} className="my-2 font-sans">
+                      {blk.with_heading && (
+                        <div className="text-xs font-bold text-slate-800 mb-1.5">
+                          Lampiran: {blk.name}
+                        </div>
+                      )}
+                      <div className="overflow-x-auto border border-slate-300 rounded-lg">
+                        <table className="w-full border-collapse text-xs">
+                          <thead>
+                            <tr
+                              className="text-white"
+                              style={{ backgroundColor: previewState.data.theme_color_hex || "#0D949E" }}
+                            >
+                              <th className="border border-slate-300 px-2 py-1.5 text-center w-9">No</th>
+                              {cols.map((c) => (
+                                <th key={c} className="border border-slate-300 px-2 py-1.5 text-left whitespace-nowrap">
+                                  {c}
+                                </th>
+                              ))}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {blk.rows.map((r, rIdx) => (
+                              <tr key={rIdx} className={rIdx % 2 === 1 ? "bg-slate-50" : "bg-white"}>
+                                <td className="border border-slate-300 px-2 py-1.5 text-center">{rIdx + 1}</td>
+                                {cols.map((c) => (
+                                  <td key={c} className="border border-slate-300 px-2 py-1.5 align-top">
+                                    {r[c] || "-"}
+                                  </td>
+                                ))}
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  );
+                }
+                return (
+                  <p key={idx} className="whitespace-pre-line leading-relaxed">
+                    {blk.text}
+                  </p>
+                );
+              })}
+            </div>
+
+            {previewState.data.source_kind !== "GOOGLE_DOCS" && previewState.data.signer && (
+              <div className="pt-4 grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs font-sans">
+                <div className="flex items-end">
+                  <div className="px-3 py-2 rounded-lg border border-dashed border-slate-300 text-[11px] text-slate-500">
+                    [QR Code & Link Verifikasi terbit otomatis]
+                  </div>
+                </div>
+                <div className="space-y-0.5 text-slate-800">
+                  <div>Jakarta, {previewState.data.tanggal_surat}</div>
+                  {previewState.data.signer.a_n && <div>{previewState.data.signer.a_n}</div>}
+                  {previewState.data.signer.jabatan && <div>{previewState.data.signer.jabatan}</div>}
+                  <div className="h-10 flex items-center text-[11px] italic text-slate-400">
+                    [Tanda Tangan Resmi]
+                  </div>
+                  <div className="font-bold underline">{previewState.data.signer.nama || "-"}</div>
+                  <div>NIP. {previewState.data.signer.nip || "-"}</div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {submitting && (
+            <div className="p-3.5 rounded-xl bg-brand-50 border border-brand-200 flex items-center gap-2.5 text-xs font-bold text-brand-800">
+              <Loader2 className="w-4 h-4 animate-spin text-brand-600 shrink-0" />
+              <span>
+                Sedang menerbitkan surat & mengirim ke email Anda... Mohon tunggu hingga selesai.
+              </span>
+            </div>
+          )}
+
+          <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={submitting}
+              onClick={() => setPreviewState({ open: false, loading: false, data: null })}
+            >
+              <ArrowLeft className="w-4 h-4" /> Kembali Edit Data
+            </Button>
+            <Button
+              type="button"
+              loading={submitting}
+              disabled={previewState.loading || submitting}
+              onClick={executeFinalSubmit}
+            >
+              <Send className="w-4 h-4" />
+              {submitting ? "Mengirim Final..." : "Konfirmasi & Kirim Final"}
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <>
+          {reviseSub && (
         <div className="mb-4 p-3.5 rounded-2xl bg-amber-50 border border-amber-200 flex items-start gap-2.5 text-xs text-amber-900">
           <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
           <div>
@@ -1087,14 +1440,22 @@ export default function DynamicFormModal({ onSuccess }) {
             Batal
           </Button>
           <Button type="submit" loading={submitting}>
-            {submitting
-              ? "Mengirim Pengajuan..."
-              : reviseSub
-              ? "Kirim Perbaikan"
-              : "Kirim Pengajuan Surat"}
+            {isAutoLetter ? (
+              <>
+                <Eye className="w-4 h-4" /> Preview Surat Sebelum Kirim
+              </>
+            ) : submitting ? (
+              "Mengirim Pengajuan..."
+            ) : reviseSub ? (
+              "Kirim Perbaikan"
+            ) : (
+              "Kirim Pengajuan Surat"
+            )}
           </Button>
         </div>
       </form>
+        </>
+      )}
     </Modal>
   );
 }

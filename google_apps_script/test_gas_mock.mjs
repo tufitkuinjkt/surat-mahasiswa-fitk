@@ -179,7 +179,12 @@ const sandbox = {
     getFolderById: (id) => makeFolderWrapper(id),
     getFileById: (id) => makeFileWrapper(id),
   },
-  DocumentApp: { ParagraphHeading: { HEADING3: "H3" } },
+  DocumentApp: {
+    ParagraphHeading: { HEADING3: "H3" },
+    ElementType: { BODY_SECTION: "BODY_SECTION", TABLE_CELL: "TABLE_CELL", PARAGRAPH: "PARAGRAPH", LIST_ITEM: "LIST_ITEM", TABLE: "TABLE" },
+    HorizontalAlignment: { CENTER: "CENTER", LEFT: "LEFT" },
+    VerticalAlignment: { CENTER: "CENTER" },
+  },
   MailApp: { sendEmail: (msg) => sentEmails.push(msg) },
   LockService: { getScriptLock: () => ({ waitLock: () => {}, releaseLock: () => {} }) },
   ContentService: {
@@ -458,6 +463,122 @@ assert.equal(callApi("GET", "/api/masters/public").custom_masters.MASTER_GAS_CM.
 assert.equal(callApi("DELETE", `/api/admin/custom-masters/items/${cmItem.id}`, {}, admTok).ok, true);
 assert.equal(callApi("DELETE", `/api/admin/custom-masters/${cmAdd.id}`, {}, admTok).ok, true);
 
+// 10. Auto-approve letter draft preview + Google Docs inline {{Tabel}} placement & proportional column widths check
+const mhsTok2 = callApi("POST", "/api/auth/login", { email: "mhs.gas@uinjkt.ac.id", password: "password123" }).token;
+const prevApiRes = callApi("POST", "/api/submissions/preview", {
+  letter_id: ltRes.id,
+  payload: {
+    "Email Aktif": "MHS.GAS@UINJKT.AC.ID",
+    "Nama Lengkap": "mahasiswa uji",
+    "NIM Mahasiswa": "11220183000011",
+    IPK: "3,89",
+    "Tanggal Mulai": "2026-08-31",
+    Waktu: "09:30",
+    "Program Studi": "PENDIDIKAN GURU MADRASAH IBTIDAIYAH (PGMI)",
+  },
+  table_rows: {
+    "Daftar Anggota": [{ Nama: "siti aminah", Email: "Siti@UIN.ac.id" }],
+  },
+  files: {},
+}, mhsTok2);
+assert.equal(prevApiRes.ok, true);
+assert.equal(prevApiRes.preview.clean_payload["Nama Lengkap"], "MAHASISWA UJI");
+assert.equal(prevApiRes.preview.clean_payload["Tanggal Mulai"], "31 Agustus 2026");
+assert.ok(prevApiRes.preview.blocks.some((b) => b.type === "table" && b.name === "Daftar Anggota"));
+
+// Verify insertTablesIntoDocBody_ replaces {{Tabel Anggota}} inline with NO page break and proportional column widths
+const docColWidths = [];
+let pageBreakCount = 0;
+let insertedAtIdx = -1;
+const bodyChildren = [];
+const makeMockPara = (text) => {
+  const p = {
+    _text: text,
+    getType: () => "PARAGRAPH",
+    getParent: () => mockDocBody,
+    asText: () => ({
+      getText: () => p._text,
+      setFontSize: () => {},
+      setBold: () => {},
+      setForegroundColor: () => {},
+    }),
+    replaceText: (pat, rep) => { p._text = p._text.replace(new RegExp(pat, "g"), rep); },
+    setSpacingBefore: () => p,
+    setSpacingAfter: () => p,
+    setLineSpacing: () => p,
+    setAlignment: () => p,
+    editAsText: () => p.asText(),
+  };
+  return p;
+};
+const mockDocBody = {
+  getType: () => "BODY_SECTION",
+  getPageWidth: () => 595.28,
+  getMarginLeft: () => 56.7,
+  getMarginRight: () => 56.7,
+  appendPageBreak: () => { pageBreakCount += 1; },
+  appendParagraph: (t) => { const p = makeMockPara(t); bodyChildren.push(p); return p; },
+  getChildIndex: (el) => bodyChildren.indexOf(el),
+  removeChild: (el) => { const i = bodyChildren.indexOf(el); if (i >= 0) bodyChildren.splice(i, 1); },
+  findText: (pat) => {
+    const cleanPat = pat.replace(/^\(\?i\)/, "");
+    const re = new RegExp(cleanPat, pat.startsWith("(?i)") ? "i" : "");
+    const found = bodyChildren.find((ch) => re.test(ch.asText().getText()));
+    return found ? { getElement: () => found.asText() && Object.assign(found.asText(), { getParent: () => found }) } : null;
+  },
+  insertTable: (idx, matrix) => {
+    insertedAtIdx = idx;
+    const tblObj = {
+      _matrix: matrix,
+      getType: () => "TABLE",
+      setColumnWidth: (ci, w) => { docColWidths[ci] = w; },
+      setBorderWidth: () => {},
+      setBorderColor: () => {},
+      getNumRows: () => matrix.length,
+      getRow: (r) => ({
+        getCell: (c) => {
+          const cp = makeMockPara(matrix[r][c]);
+          return {
+            setBackgroundColor: () => {},
+            setPaddingTop: () => {},
+            setPaddingBottom: () => {},
+            setPaddingLeft: () => {},
+            setPaddingRight: () => {},
+            setVerticalAlignment: () => {},
+            getNumChildren: () => 1,
+            getChild: () => ({ getType: () => "PARAGRAPH", asParagraph: () => cp }),
+          };
+        },
+      }),
+    };
+    bodyChildren.splice(idx, 0, tblObj);
+    return tblObj;
+  },
+  appendTable: (matrix) => mockDocBody.insertTable(bodyChildren.length, matrix),
+};
+bodyChildren.push(makeMockPara("Adapun nama mahasiswa berikut:"));
+bodyChildren.push(makeMockPara("{{Tabel Anggota}}"));
+bodyChildren.push(makeMockPara("Demikian surat ini dibuat."));
+
+ctx.insertTablesIntoDocBody_(mockDocBody, {
+  "Tabel Anggota": [{
+    "Nama Mahasiswa": "SULTHAN HADIST",
+    NIM: "1234567",
+    Jenjang: "S1",
+    "Program Studi": "Pendidikan Guru Madrasah Ibtidaiyah (PGMI)",
+    Semester: "4 (Empat)",
+    Jabatan: "Ketua Kelompok",
+  }],
+}, "#0D949E");
+
+assert.equal(pageBreakCount, 0, "Must NEVER append a forced page break when {{Tabel Anggota}} is in the template!");
+assert.equal(insertedAtIdx, 1, "Table must be inserted directly below the prepared text (index 1)!");
+assert.equal(bodyChildren.length, 3);
+assert.equal(bodyChildren[1].getType(), "TABLE");
+assert.ok(docColWidths[0] <= 30, `No column should be compact (~24-28pt), got ${docColWidths[0]}`);
+assert.ok(docColWidths[4] > docColWidths[0] * 3, `Program Studi column must be much wider than No column (${docColWidths[4]} vs ${docColWidths[0]})`);
+assert.ok(docColWidths[5] >= 48, `Semester column must stay wide enough not to wrap mid-word (${docColWidths[5]})`);
+
 console.log(JSON.stringify({
   gas_mock_status: "ALL_PASSED",
   prodi_imported: impRes.prodi,
@@ -466,4 +587,5 @@ console.log(JSON.stringify({
   drive_pdf_url: subRes.pdf_url,
   emails_sent_via_mailapp: sentEmails.length,
   auto_assigned_ids_on_sync: syncRes.auto_assigned,
+  doc_table_widths: docColWidths,
 }, null, 2));

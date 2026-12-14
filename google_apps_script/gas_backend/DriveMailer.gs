@@ -388,6 +388,495 @@ function getCachedChildFolder_(parentFolder, cacheKeySuffix, childName) {
   return fld;
 }
 
+function computeSmartTableColWidths_(headers, dataRows, availW, tblFontSize) {
+  const ncols = Math.max(1, headers.length);
+  const fSize = Number(tblFontSize || 9);
+  const mins = [];
+  const ideals = [];
+
+  for (let ci = 0; ci < ncols; ci++) {
+    const hTxt = String(headers[ci] || "").trim();
+    if (ci === 0 && hTxt.toLowerCase() === "no") {
+      mins.push(24);
+      ideals.push(28);
+      continue;
+    }
+    const hWords = hTxt.split(/\s+/).filter(Boolean);
+    const maxHWord = hWords.reduce((mx, w) => Math.max(mx, w.length), 2);
+    const minHeaderW = maxHWord * (fSize * 0.58) + 10;
+
+    let maxLen = hTxt.length;
+    let maxWord = maxHWord;
+    let hasSpaces = hTxt.includes(" ");
+    (dataRows || []).slice(0, 35).forEach((row) => {
+      const val = String((row && row[ci]) || "").trim();
+      if (val.length > maxLen) maxLen = val.length;
+      if (val.includes(" ")) hasSpaces = true;
+      val.split(/\s+/).filter(Boolean).forEach((w) => {
+        if (w.length > maxWord) maxWord = w.length;
+      });
+    });
+
+    const cappedToken = Math.min(18, maxWord);
+    const minDataW = (!hasSpaces && maxLen <= 16)
+      ? Math.min(88, Math.max(32, maxLen * (fSize * 0.56) + 10))
+      : Math.min(82, Math.max(32, cappedToken * (fSize * 0.52) + 10));
+
+    const minW = Math.max(32, minHeaderW, minDataW);
+    const effLen = Math.max(hTxt.length, Math.min(46, maxLen));
+    const idealW = Math.max(minW, Math.min(185, effLen * (fSize * 0.48) + 14));
+    mins.push(minW);
+    ideals.push(idealW);
+  }
+
+  const sumMin = mins.reduce((a, b) => a + b, 0);
+  if (sumMin >= availW) {
+    const scale = availW / (sumMin || 1);
+    return mins.map((m) => Math.max(20, Math.round(m * scale * 10) / 10));
+  }
+  const extraAvail = availW - sumMin;
+  const extraWanted = ideals.map((id, i) => Math.max(0.5, id - mins[i]));
+  const sumExtra = extraWanted.reduce((a, b) => a + b, 0) || 1;
+  return mins.map((m, i) => Math.round((m + (extraWanted[i] / sumExtra) * extraAvail) * 10) / 10);
+}
+
+function styleDocTable_(table, headers, matrix, availW, accentHex) {
+  const ncols = headers.length;
+  const tblFontSize = ncols >= 7 ? 8.5 : (ncols >= 5 ? 9 : 9.5);
+  const widths = computeSmartTableColWidths_(headers, matrix.slice(1), availW, tblFontSize);
+
+  widths.forEach((w, ci) => {
+    try {
+      table.setColumnWidth(ci, w);
+    } catch (_) {}
+  });
+  try {
+    table.setBorderWidth(0.5);
+    table.setBorderColor("#64748B");
+  } catch (_) {}
+
+  const hdrBg = accentHex || "#0D949E";
+  const numRows = table.getNumRows();
+  for (let r = 0; r < numRows; r++) {
+    const rowEl = table.getRow(r);
+    const isHdr = r === 0;
+    const bg = isHdr ? hdrBg : (r % 2 === 0 ? "#F8FAFC" : "#FFFFFF");
+    for (let c = 0; c < ncols; c++) {
+      try {
+        const cell = rowEl.getCell(c);
+        cell.setBackgroundColor(bg);
+        cell.setPaddingTop(isHdr ? 5 : 4);
+        cell.setPaddingBottom(isHdr ? 5 : 4);
+        cell.setPaddingLeft(5);
+        cell.setPaddingRight(5);
+        cell.setVerticalAlignment(DocumentApp.VerticalAlignment.CENTER);
+        const nCh = cell.getNumChildren();
+        for (let k = 0; k < nCh; k++) {
+          const ch = cell.getChild(k);
+          if (ch.getType() === DocumentApp.ElementType.PARAGRAPH) {
+            const par = ch.asParagraph();
+            par.setSpacingBefore(0);
+            par.setSpacingAfter(0);
+            par.setLineSpacing(1.15);
+            par.setAlignment(
+              isHdr || (c === 0 && String(headers[0] || "").toLowerCase() === "no")
+                ? DocumentApp.HorizontalAlignment.CENTER
+                : DocumentApp.HorizontalAlignment.LEFT
+            );
+            const txt = par.editAsText();
+            txt.setFontSize(tblFontSize);
+            txt.setBold(isHdr);
+            txt.setForegroundColor(isHdr ? "#FFFFFF" : "#0F172A");
+          }
+        }
+      } catch (_) {}
+    }
+  }
+}
+
+function insertTablesIntoDocBody_(body, tablesDict, accentHex) {
+  const keys = Object.keys(tablesDict || {});
+  if (!keys.length) return;
+
+  let availW = 475;
+  try {
+    const pgW = body.getPageWidth();
+    const mL = body.getMarginLeft();
+    const mR = body.getMarginRight();
+    if (pgW && pgW > 200) {
+      availW = Math.max(360, pgW - (mL || 56.7) - (mR || 56.7) - 6);
+    }
+  } catch (_) {}
+
+  keys.forEach((gname) => {
+    const trows = tablesDict[gname];
+    if (!trows || !trows.length) return;
+    const cols = Object.keys(trows[0]);
+    const headers = ["No"].concat(cols);
+    const matrix = [headers].concat(
+      trows.map((tr, i) => [String(i + 1)].concat(cols.map((c) => String(tr[c] || "-"))))
+    );
+
+    const escaped = String(gname).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    let hit = body.findText(`\\{\\{${escaped}\\}\\}`);
+    if (!hit) {
+      try {
+        hit = body.findText(`(?i)\\{\\{\\s*${escaped}\\s*\\}\\}`);
+      } catch (_) {}
+    }
+
+    let placed = false;
+    if (hit) {
+      try {
+        let cur = hit.getElement();
+        let childInContainer = null;
+        while (cur && cur.getParent()) {
+          const par = cur.getParent();
+          const pType = par.getType();
+          if (
+            pType === DocumentApp.ElementType.BODY_SECTION ||
+            pType === DocumentApp.ElementType.TABLE_CELL
+          ) {
+            childInContainer = cur;
+            if (pType === DocumentApp.ElementType.BODY_SECTION) {
+              const idx = body.getChildIndex(childInContainer);
+              const rawTxt = childInContainer.asText ? childInContainer.asText().getText() : "";
+              const stripped = rawTxt.replace(new RegExp(`\\{\\{\\s*${escaped}\\s*\\}\\}`, "gi"), "").trim();
+              if (!stripped) {
+                const table = body.insertTable(idx, matrix);
+                styleDocTable_(table, headers, matrix, availW, accentHex);
+                body.removeChild(childInContainer);
+              } else {
+                if (childInContainer.replaceText) {
+                  try {
+                    childInContainer.replaceText(`(?i)\\{\\{\\s*${escaped}\\s*\\}\\}`, "");
+                  } catch (_) {
+                    childInContainer.replaceText(`\\{\\{${escaped}\\}\\}`, "");
+                  }
+                }
+                const table = body.insertTable(idx + 1, matrix);
+                styleDocTable_(table, headers, matrix, availW, accentHex);
+              }
+              placed = true;
+            } else if (pType === DocumentApp.ElementType.TABLE_CELL) {
+              const cell = par.asTableCell();
+              const idx = cell.getChildIndex(childInContainer);
+              const rawTxt = childInContainer.asText ? childInContainer.asText().getText() : "";
+              const stripped = rawTxt.replace(new RegExp(`\\{\\{\\s*${escaped}\\s*\\}\\}`, "gi"), "").trim();
+              if (childInContainer.replaceText) {
+                try {
+                  childInContainer.replaceText(`(?i)\\{\\{\\s*${escaped}\\s*\\}\\}`, "");
+                } catch (_) {
+                  childInContainer.replaceText(`\\{\\{${escaped}\\}\\}`, "");
+                }
+              }
+              const cellAvailW = Math.max(240, availW - 24);
+              const table = cell.insertTable(idx + 1, matrix);
+              styleDocTable_(table, headers, matrix, cellAvailW, accentHex);
+              if (!stripped && cell.getNumChildren() > 2) {
+                try {
+                  cell.removeChild(childInContainer);
+                } catch (_) {}
+              }
+              placed = true;
+            }
+            break;
+          }
+          cur = par;
+        }
+      } catch (_) {}
+    }
+
+    // Fallback when template doesn't have {{gname}}: place cleanly below letter text (no forced page break)
+    if (!placed) {
+      try {
+        const pHead = body.appendParagraph(`Lampiran: ${gname}`);
+        pHead.setBold(true).setFontSize(10).setSpacingBefore(12).setSpacingAfter(4);
+      } catch (_) {}
+      const table = body.appendTable(matrix);
+      styleDocTable_(table, headers, matrix, availW, accentHex);
+    }
+  });
+}
+
+function renderHtmlTableBlock_(gname, trows, accent, withHeading) {
+  const cols = Object.keys(trows[0]);
+  const headers = ["No"].concat(cols);
+  const matrixRows = trows.map((r, i) => [String(i + 1)].concat(cols.map((c) => String(r[c] || "-"))));
+  const colWidthsPct = computeSmartTableColWidths_(headers, matrixRows, 100, 9);
+  const tblSize = headers.length >= 7 ? "9.5px" : "10.5px";
+  return `
+    <div style="margin:12px 0;page-break-inside:avoid;">
+      ${withHeading ? `<div style="font-weight:bold;font-size:11px;margin-bottom:6px;">Lampiran: ${gname}</div>` : ""}
+      <table style="width:100%;table-layout:fixed;border-collapse:collapse;font-size:${tblSize};word-break:normal;overflow-wrap:break-word;">
+        <colgroup>
+          ${colWidthsPct.map((w) => `<col style="width:${w.toFixed(1)}%;" />`).join("")}
+        </colgroup>
+        <thead>
+          <tr style="background:${accent};color:#fff;">
+            ${headers.map((h, ci) => `<th style="border:1px solid #94a3b8;padding:5px 4px;text-align:${ci === 0 ? "center" : "left"};">${h}</th>`).join("")}
+          </tr>
+        </thead>
+        <tbody>
+          ${matrixRows
+            .map(
+              (r, ri) => `<tr style="background:${ri % 2 === 1 ? "#f8fafc" : "#ffffff"};">${r
+                .map((val, ci) => `<td style="border:1px solid #cbd5e1;padding:4px 5px;text-align:${ci === 0 ? "center" : "left"};vertical-align:middle;">${val}</td>`)
+                .join("")}</tr>`
+            )
+            .join("")}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+function extractGoogleDocPreviewLines_(docId) {
+  if (!docId) return null;
+  const cKey = `tpl_prev_v1_${docId}`;
+  const cached = cacheGetJson_(cKey);
+  if (cached && Array.isArray(cached.lines)) {
+    return cached.lines;
+  }
+  try {
+    const doc = DocumentApp.openById(docId);
+    const body = doc.getBody();
+    const lines = [];
+    const n = body.getNumChildren();
+    for (let i = 0; i < n; i++) {
+      const ch = body.getChild(i);
+      const t = ch.getType();
+      if (t === DocumentApp.ElementType.PARAGRAPH || t === DocumentApp.ElementType.LIST_ITEM) {
+        const txt = String(ch.asText().getText() || "").trim();
+        if (txt) lines.push(txt);
+      } else if (t === DocumentApp.ElementType.TABLE) {
+        const tbl = ch.asTable();
+        for (let r = 0; r < tbl.getNumRows(); r++) {
+          const row = tbl.getRow(r);
+          const cells = [];
+          for (let c = 0; c < row.getNumCells(); c++) {
+            const cTxt = String(row.getCell(c).getText() || "").trim();
+            if (cTxt) cells.push(cTxt);
+          }
+          if (cells.length) lines.push(cells.join(" | "));
+        }
+      }
+    }
+    cachePutJson_(cKey, { lines }, 600);
+    return lines;
+  } catch (_) {
+    return null;
+  }
+}
+
+function buildEnrichedPayload_(payload, resolved, nomorSuratResmi, nomorAjuan, dtInfo, viewUrl) {
+  const cp = payload || {};
+  const enriched = {
+    ...cp,
+    "Nomor Surat": nomorSuratResmi || "",
+    "Nomor Ajuan": nomorAjuan || "",
+    "Tanggal Surat": dtInfo.tanggal,
+    Bulan: dtInfo.bulanRomawi,
+    Tahun: dtInfo.tahun,
+    "Nama Kaprodi": resolved.kapInfo.nama_kaprodi,
+    "NIP Kaprodi": resolved.kapInfo.nip_kaprodi,
+    "Link View Surat": viewUrl || "",
+    TTL: `${cp["Tempat Lahir"] || "-"}, ${cp["Tanggal Lahir"] || "-"}`,
+    JENJANG_PRODI: `${cp["Jenjang"] || resolved.jenjang || ""} - ${cp["Program Studi"] || resolved.prodiNama || ""}`.replace(/^[\s-]+|[\s-]+$/g, ""),
+    ALAMAT_LENGKAP: [
+      cp["Alamat"] || "",
+      (cp["RT"] || cp["RW"]) ? `RT ${cp["RT"] || ""}/RW ${cp["RW"] || ""}` : "",
+      cp["Desa/Kelurahan"] || "",
+      cp["Kecamatan"] || "",
+      cp["Kabupaten/Kota"] || "",
+      cp["Provinsi"] || "",
+      cp["Kode Pos"] || "",
+    ].filter(Boolean).join(", "),
+  };
+  Object.keys(enriched).forEach((ek) => {
+    if (typeof enriched[ek] === "string" && /^\d{4}-\d{2}-\d{2}$/.test(enriched[ek].trim())) {
+      enriched[ek] = formatIndoDate_(enriched[ek].trim()).tanggal;
+    }
+  });
+  return enriched;
+}
+
+function buildLetterPreviewGas_(letter, fields, tableCols, u, body) {
+  const valRes = validateAndNormalizeSubmission_(
+    letter,
+    fields,
+    tableCols,
+    body.payload || {},
+    body.table_rows || {},
+    body.files || {},
+    []
+  );
+  if (valRes.error) return { error: valRes.error };
+
+  const cp = valRes.cleanPayload;
+  const resolved = resolveProdiAndKaprodi_(cp, u.prodi_id);
+  const dtInfo = formatIndoDate_();
+  const nimP = String(cp["NIM Mahasiswa"] || cp["NIM"] || u.nim_nip || "0000").trim();
+  const nomorAjuanPreview = `${letter.kode}-${safeFsName_(nimP, 14)}-DRAFT`;
+
+  const rawLast = getSetting_("nomor_induk_last", "");
+  const curLast = rawLast !== ""
+    ? Number(rawLast)
+    : sheetAll_(SHEETS.NOMOR_INDUK_SURAT).reduce((mx, r) => Math.max(mx, Number(r.nomor_urut || 0)), 227);
+  const digitsCfg = Number(getSetting_("nomor_surat_digits", "0") || 0);
+  const nomorUrutFmt = formatNomorUrut_(curLast + 1, digitsCfg);
+  const nomorSuratPreview = String(
+    letter.nomor_surat_pattern || "B-{{NOMOR}}/F1/KM.01.3/{{BULAN_ROMAWI}}/{{TAHUN}}"
+  )
+    .split("{{NOMOR}}").join(nomorUrutFmt)
+    .split("{{BULAN_ROMAWI}}").join(dtInfo.bulanRomawi)
+    .split("{{BULAN_ANGKA}}").join(dtInfo.bulan2Digit)
+    .split("{{TAHUN}}").join(dtInfo.tahun);
+
+  const pubMasters = buildMastersPublicGas_();
+  let signer = { a_n: "a.n. Dekan", jabatan: "", nama: "", nip: "-" };
+  if (letter.pejabat_kode === "KAPRODI") {
+    signer = {
+      a_n: "a.n. Dekan",
+      jabatan: `Ketua Program Studi ${resolved.prodiNama || "-"}`,
+      nama: resolved.kapInfo.nama_kaprodi,
+      nip: resolved.kapInfo.nip_kaprodi,
+    };
+  } else {
+    const pej = (pubMasters.pejabat || []).find((p) => p.kode === letter.pejabat_kode) ||
+      sheetAll_(SHEETS.MASTER_PEJABAT).find((p) => p.kode === letter.pejabat_kode);
+    if (pej) {
+      signer = { a_n: pej.a_n, jabatan: pej.jabatan, nama: pej.nama_pejabat, nip: pej.nip };
+    }
+  }
+
+  const enriched = buildEnrichedPayload_(cp, resolved, nomorSuratPreview, nomorAjuanPreview, dtInfo, "");
+  const tablesDict = valRes.cleanTables || {};
+  const tableKeys = Object.keys(tablesDict);
+
+  const mapDocLine = (rawLine) => {
+    let out = String(rawLine || "");
+    Object.keys(enriched).forEach((k) => {
+      out = out.split(`{{${k}}}`).join(String(enriched[k] || "-"));
+    });
+    out = out.split("{{Nama Kaprodi}}").join(signer.nama || "-");
+    out = out.split("{{NIP Kaprodi}}").join(signer.nip || "-");
+    out = out.split("{{Link View Surat}}").join("(Link verifikasi QR terbit otomatis)");
+    out = out.replace(/\{\{(QR_CODE|QR Code|QR)\}\}/gi, "[QR Code Verifikasi]");
+    return out;
+  };
+
+  const docId = extractDriveId_(letter.template_link);
+  const docLines = docId ? extractGoogleDocPreviewLines_(docId) : null;
+  const tplCfg = parseJsonSafe_(letter.template_body_json, {});
+
+  if (docLines && docLines.length) {
+    const blocks = [];
+    const placedTables = {};
+    docLines.forEach((line) => {
+      const matchedTbl = tableKeys.find((gn) =>
+        new RegExp(`\\{\\{\\s*${String(gn).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\}\\}`, "i").test(line)
+      );
+      if (matchedTbl && tablesDict[matchedTbl] && tablesDict[matchedTbl].length) {
+        const beforeAfter = line.replace(
+          new RegExp(`\\{\\{\\s*${String(matchedTbl).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\}\\}`, "gi"),
+          ""
+        ).trim();
+        if (beforeAfter) blocks.push({ type: "text", text: mapDocLine(beforeAfter) });
+        blocks.push({
+          type: "table",
+          name: matchedTbl,
+          with_heading: false,
+          rows: tablesDict[matchedTbl],
+        });
+        placedTables[matchedTbl] = true;
+      } else {
+        blocks.push({ type: "text", text: mapDocLine(line) });
+      }
+    });
+    tableKeys.forEach((gn) => {
+      if (!placedTables[gn] && tablesDict[gn] && tablesDict[gn].length) {
+        blocks.push({ type: "table", name: gn, with_heading: true, rows: tablesDict[gn] });
+      }
+    });
+    return {
+      error: null,
+      preview: {
+        source_kind: "GOOGLE_DOCS",
+        title: tplCfg.title || letter.nama_surat,
+        nomor_surat_preview: nomorSuratPreview,
+        nomor_ajuan_preview: nomorAjuanPreview,
+        tanggal_surat: dtInfo.tanggal,
+        theme_color_hex: letter.theme_color_hex || "#0D949E",
+        blocks,
+        kv_rows: [],
+        signer,
+        tembusan: [],
+        clean_payload: cp,
+        clean_tables: tablesDict,
+      },
+    };
+  }
+
+  // Fallback to BUILDER / template_body_json
+  const kvRows = [];
+  if (tplCfg.kv_keys && tplCfg.kv_keys.length) {
+    tplCfg.kv_keys.forEach((pair) => {
+      kvRows.push([pair[0], enriched[pair[1]] || "-"]);
+    });
+  } else {
+    Object.keys(cp).forEach((k) => {
+      if (k !== "Email Aktif" && !k.endsWith("__other")) {
+        kvRows.push([k, enriched[k] || cp[k] || "-"]);
+      }
+    });
+  }
+
+  const introParas = (tplCfg.intro || ["Dekan Fakultas Ilmu Tarbiyah dan Keguruan UIN Syarif Hidayatullah Jakarta menerangkan bahwa:"]).map(mapDocLine);
+  const blocks = [];
+  const placedTables = {};
+  (tplCfg.body || ["adalah benar civitas Fakultas Ilmu Tarbiyah dan Keguruan UIN Syarif Hidayatullah Jakarta."]).forEach((p) => {
+    const matchedTbl = tableKeys.find((gn) =>
+      new RegExp(`\\{\\{\\s*${String(gn).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\}\\}`, "i").test(p)
+    );
+    if (matchedTbl && tablesDict[matchedTbl] && tablesDict[matchedTbl].length) {
+      const rem = p.replace(
+        new RegExp(`\\{\\{\\s*${String(matchedTbl).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\}\\}`, "gi"),
+        ""
+      ).trim();
+      if (rem) blocks.push({ type: "text", text: mapDocLine(rem) });
+      blocks.push({ type: "table", name: matchedTbl, with_heading: false, rows: tablesDict[matchedTbl] });
+      placedTables[matchedTbl] = true;
+    } else {
+      blocks.push({ type: "text", text: mapDocLine(p) });
+    }
+  });
+  tableKeys.forEach((gn) => {
+    if (!placedTables[gn] && tablesDict[gn] && tablesDict[gn].length) {
+      blocks.push({ type: "table", name: gn, with_heading: true, rows: tablesDict[gn] });
+    }
+  });
+
+  return {
+    error: null,
+    preview: {
+      source_kind: "BUILDER",
+      title: tplCfg.title || letter.nama_surat,
+      nomor_surat_preview: nomorSuratPreview,
+      nomor_ajuan_preview: nomorAjuanPreview,
+      tanggal_surat: dtInfo.tanggal,
+      theme_color_hex: letter.theme_color_hex || "#0D949E",
+      intro: introParas,
+      kv_rows: kvRows,
+      blocks,
+      signer,
+      tembusan: tplCfg.tembusan || [],
+      clean_payload: cp,
+      clean_tables: tablesDict,
+    },
+  };
+}
+
 function generatePdfBlobForLetter_(sub, letter, enriched, tablesDict, signer, viewUrl, targetFolder) {
   const docId = extractDriveId_(letter.template_link);
   const pdfFileName = `${safeFsName_(letter.kode, 16)} - ${safeFsName_(sub.nama_pemohon, 24)} - ${safeFsName_(sub.nomor_ajuan, 28)}.pdf`;
@@ -411,6 +900,9 @@ function generatePdfBlobForLetter_(sub, letter, enriched, tablesDict, signer, vi
       if (bodyText.indexOf("{{Nama Kaprodi}}") !== -1) body.replaceText("\\{\\{Nama Kaprodi\\}\\}", signer.nama || "-");
       if (bodyText.indexOf("{{NIP Kaprodi}}") !== -1) body.replaceText("\\{\\{NIP Kaprodi\\}\\}", signer.nip || "-");
       if (bodyText.indexOf("{{Link View Surat}}") !== -1) body.replaceText("\\{\\{Link View Surat\\}\\}", viewUrl || "");
+
+      // Place formatted tables inline at {{Nama Tabel}} (or cleanly below body if placeholder absent)
+      insertTablesIntoDocBody_(body, tablesDict, letter.theme_color_hex || "#0D949E");
 
       // Auto-insert QR Code into Google Docs Template using fast QuickChart endpoint
       try {
@@ -441,20 +933,6 @@ function generatePdfBlobForLetter_(sub, letter, enriched, tablesDict, signer, vi
           }
         }
       } catch (_) {}
-
-      // Append attachment tables if any
-      Object.keys(tablesDict || {}).forEach((gname) => {
-        const trows = tablesDict[gname];
-        if (trows && trows.length > 0) {
-          body.appendPageBreak();
-          body.appendParagraph(`Lampiran: ${gname}`).setHeading(DocumentApp.ParagraphHeading.HEADING3);
-          const headers = ["No"].concat(Object.keys(trows[0]));
-          const matrix = [headers].concat(
-            trows.map((tr, i) => [String(i + 1)].concat(Object.keys(trows[0]).map((c) => String(tr[c] || "-"))))
-          );
-          body.appendTable(matrix);
-        }
-      });
 
       doc.saveAndClose();
       const pdfBlob = copyFile.getAs("application/pdf").setName(pdfFileName);
@@ -489,37 +967,38 @@ function generatePdfBlobForLetter_(sub, letter, enriched, tablesDict, signer, vi
     .map(([l, v]) => `<tr><td style="width:180px;padding:3px 6px;font-weight:bold;">${l}</td><td style="width:12px;">:</td><td style="padding:3px 6px;">${v || "-"}</td></tr>`)
     .join("");
 
+  const placedInlineTables = {};
+  const tableKeys = Object.keys(tablesDict || {});
   const bodyHtml = (tplCfg.body || ["adalah benar civitas Fakultas Ilmu Tarbiyah dan Keguruan UIN Syarif Hidayatullah Jakarta."])
-    .map((p) => `<p style="line-height:1.6;margin:8px 0;">${renderTemplateVars_(p, enriched)}</p>`)
+    .map((p) => {
+      const pTrim = String(p || "").trim();
+      const exactKey = tableKeys.find((gn) => {
+        const rowsG = tablesDict[gn];
+        return rowsG && rowsG.length && new RegExp(`^\\{\\{\\s*${gn.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\}\\}$`, "i").test(pTrim);
+      });
+      if (exactKey) {
+        placedInlineTables[exactKey] = true;
+        return renderHtmlTableBlock_(exactKey, tablesDict[exactKey], accent, false);
+      }
+      let outP = renderTemplateVars_(p, enriched);
+      tableKeys.forEach((gn) => {
+        const rowsG = tablesDict[gn];
+        if (!rowsG || !rowsG.length) return;
+        const re = new RegExp(`\\{\\{\\s*${gn.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\}\\}`, "gi");
+        if (re.test(outP)) {
+          placedInlineTables[gn] = true;
+          outP = outP.replace(re, renderHtmlTableBlock_(gn, rowsG, accent, false));
+        }
+      });
+      return `<p style="line-height:1.6;margin:8px 0;">${outP}</p>`;
+    })
     .join("");
 
   let tablesHtml = "";
-  Object.keys(tablesDict || {}).forEach((gname) => {
+  tableKeys.forEach((gname) => {
     const trows = tablesDict[gname];
-    if (trows && trows.length) {
-      const cols = Object.keys(trows[0]);
-      tablesHtml += `
-        <div style="page-break-before:always;padding-top:16px;">
-          <h3 style="margin-bottom:8px;">Lampiran: ${gname}</h3>
-          <table style="width:100%;border-collapse:collapse;font-size:11px;">
-            <thead>
-              <tr style="background:${accent};color:#fff;">
-                <th style="border:1px solid #cbd5e1;padding:6px;">No</th>
-                ${cols.map((c) => `<th style="border:1px solid #cbd5e1;padding:6px;">${c}</th>`).join("")}
-              </tr>
-            </thead>
-            <tbody>
-              ${trows
-                .map(
-                  (r, i) => `<tr><td style="border:1px solid #cbd5e1;padding:6px;">${i + 1}</td>${cols
-                    .map((c) => `<td style="border:1px solid #cbd5e1;padding:6px;">${r[c] || "-"}</td>`)
-                    .join("")}</tr>`
-                )
-                .join("")}
-            </tbody>
-          </table>
-        </div>
-      `;
+    if (trows && trows.length && !placedInlineTables[gname]) {
+      tablesHtml += renderHtmlTableBlock_(gname, trows, accent, true);
     }
   });
 
@@ -651,22 +1130,7 @@ function finalizeAndPublishLetter_(subId, letter, baseUrl, verifiedByEmail, prel
 
     const portalBase = baseUrl ? String(baseUrl).replace(/\/$/, "") : getPortalBaseUrl_();
     const viewUrl = `${portalBase}/?page=surat&no=${encodeURIComponent(sub.nomor_ajuan)}&sig=${sub.qr_sig}`;
-    const enriched = {
-      ...payload,
-      "Nomor Surat": nomorSuratResmi,
-      "Nomor Ajuan": sub.nomor_ajuan,
-      "Tanggal Surat": dtInfo.tanggal,
-      Bulan: dtInfo.bulanRomawi,
-      Tahun: dtInfo.tahun,
-      "Nama Kaprodi": resolved.kapInfo.nama_kaprodi,
-      "NIP Kaprodi": resolved.kapInfo.nip_kaprodi,
-      "Link View Surat": viewUrl,
-    };
-    Object.keys(enriched).forEach((ek) => {
-      if (typeof enriched[ek] === "string" && /^\d{4}-\d{2}-\d{2}$/.test(enriched[ek].trim())) {
-        enriched[ek] = formatIndoDate_(enriched[ek].trim()).tanggal;
-      }
-    });
+    const enriched = buildEnrichedPayload_(payload, resolved, nomorSuratResmi, sub.nomor_ajuan, dtInfo, viewUrl);
 
     const pdfFile = generatePdfBlobForLetter_(sub, letter, enriched, tablesDict, signer, viewUrl, targetSubFolder);
     const pdfRel = `${subRel}/${pdfFile.getName()}`;

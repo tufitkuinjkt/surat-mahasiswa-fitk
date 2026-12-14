@@ -581,6 +581,29 @@ def run_all_tests() -> dict:
         _, sync_res = cli.request("POST", "/api/admin/sync-sheets", {}, 200)
         assert sync_res["ok"] is True and "bootstrap" in sync_res and len(sync_res["bootstrap"]["prodi"]) == 18
 
+        # 11. Auto-approve letter draft preview check (returns formatted text + inline/post tables before submit)
+        cli.login("siti.rahma@mhs.uinjkt.ac.id", "passwordBaru456")
+        _, prev_res = cli.request("POST", "/api/submissions/preview", {
+            "letter_id": lt_auto["id"],
+            "payload": {
+                "Email Aktif": "siti.rahma@mhs.uinjkt.ac.id",
+                "Nama Lengkap": "siti rahmawati",
+                "NIM Mahasiswa": "11220183000099",
+                "IPK": "3,89",
+                "Tanggal Mulai": "2026-08-31",
+                "Waktu Hadir": "09:30",
+                "Sumber Beasiswa": "Beasiswa Baznas",
+            },
+            "table_rows": {
+                "Daftar Peserta": [{"Nama": "budi santoso", "Email": "Budi@UIN.ac.id", "HP": "081234567890", "Peran": "Ketua"}]
+            },
+            "files": {"Upload Proposal": {"name": "prop.pdf", "base64": mini_pdf_b64}},
+        }, 200)
+        assert prev_res["ok"] is True
+        assert prev_res["preview"]["clean_payload"]["Nama Lengkap"] == "SITI RAHMAWATI"
+        assert prev_res["preview"]["clean_payload"]["Tanggal Mulai"] == "31 Agustus 2026"
+        assert any(b.get("type") == "table" and b.get("name") == "Daftar Peserta" for b in prev_res["preview"]["blocks"])
+
         results["passed"].append("4000_student_capacity_dosen_role_backup_restore_reset_and_custom_db_crud")
         results["final_nomor_induk"] = 230
         return results

@@ -542,6 +542,33 @@ function handleApiRequest_(method, path, query, body, token) {
     return { status: 200, data: { submissions: rows } };
   }
 
+  if (path === "/api/submissions/preview" && method === "POST") {
+    if (["SUPERADMIN", "DOSEN"].includes(u.role_code)) {
+      return { status: 403, data: { error: "Akun Admin dan Dosen tidak diperkenankan mengisi pengajuan surat." } };
+    }
+    const activeCached = getActiveLettersCachedGas_();
+    let letter = activeCached.find((l) => Number(l.id) === Number(body.letter_id));
+    let fields = letter ? letter.fields || [] : [];
+    let tableCols = [];
+    if (letter) {
+      fields.forEach((f) => {
+        if (f.category === "COLUMN_GROUP" && Array.isArray(f.columns)) {
+          tableCols = tableCols.concat(f.columns);
+        }
+      });
+    } else {
+      letter = sheetAll_(SHEETS.LETTER_TYPES).find(
+        (l) => Number(l.id) === Number(body.letter_id) && l.status === "Aktif"
+      );
+      if (!letter) return { status: 404, data: { error: "Jenis surat tidak ditemukan atau nonaktif." } };
+      fields = sheetAll_(SHEETS.FORM_FIELDS).filter((f) => Number(f.letter_id) === Number(letter.id));
+      tableCols = sheetAll_(SHEETS.FORM_TABLE_COLUMNS).filter((c) => Number(c.letter_id) === Number(letter.id));
+    }
+    const prevRes = buildLetterPreviewGas_(letter, fields, tableCols, u, body);
+    if (prevRes.error) return { status: 400, data: { error: prevRes.error } };
+    return { status: 200, data: { ok: true, preview: prevRes.preview } };
+  }
+
   if (path === "/api/submissions" && method === "POST") {
     if (["SUPERADMIN", "DOSEN"].includes(u.role_code)) {
       return { status: 403, data: { error: "Akun Admin dan Dosen tidak diperkenankan mengisi pengajuan surat." } };
@@ -1607,6 +1634,11 @@ function handleApiRequest_(method, path, query, body, token) {
         saveLetterFields_(lid, body.fields);
       }
       invalidatePublicCaches_();
+      try {
+        const docIdClr = extractDriveId_(body.template_link);
+        const cache = getScriptCacheSafe_();
+        if (docIdClr && cache) cache.remove(`tpl_prev_v1_${docIdClr}`);
+      } catch (_) {}
       logAudit_(u.email, u.role_code, "UPDATE_LETTER_TYPE", String(lid), body.nama_surat || "");
       return { status: 200, data: { message: "Konfigurasi surat & form berhasil disimpan!" } };
     }
