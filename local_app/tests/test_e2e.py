@@ -602,6 +602,8 @@ def run_all_tests() -> dict:
         assert prev_res["ok"] is True
         assert prev_res["preview"]["clean_payload"]["Nama Lengkap"] == "SITI RAHMAWATI"
         assert prev_res["preview"]["clean_payload"]["Tanggal Mulai"] == "31 Agustus 2026"
+        assert prev_res["preview"].get("pdf_base64")
+        assert base64.b64decode(prev_res["preview"]["pdf_base64"]).startswith(b"%PDF-1.4")
         assert any(b.get("type") == "table" and b.get("name") == "Daftar Peserta" for b in prev_res["preview"]["blocks"])
 
         results["passed"].append("4000_student_capacity_dosen_role_backup_restore_reset_and_custom_db_crud")

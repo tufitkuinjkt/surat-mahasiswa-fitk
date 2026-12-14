@@ -701,6 +701,206 @@ function buildEnrichedPayload_(payload, resolved, nomorSuratResmi, nomorAjuan, d
   return enriched;
 }
 
+function replacePlaceholdersInSection_(sec, enriched, signer, viewUrl) {
+  if (!sec) return "";
+  const txt = sec.getText ? (sec.getText() || "") : "";
+  if (!txt) return "";
+  Object.keys(enriched).forEach((k) => {
+    if (txt.indexOf(`{{${k}}}`) !== -1) {
+      const escapedKey = k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      sec.replaceText(`\\{\\{${escapedKey}\\}\\}`, String(enriched[k] || "-"));
+    }
+  });
+  if (txt.indexOf("{{Nama Kaprodi}}") !== -1) sec.replaceText("\\{\\{Nama Kaprodi\\}\\}", signer.nama || "-");
+  if (txt.indexOf("{{NIP Kaprodi}}") !== -1) sec.replaceText("\\{\\{NIP Kaprodi\\}\\}", signer.nip || "-");
+  if (txt.indexOf("{{Link View Surat}}") !== -1) sec.replaceText("\\{\\{Link View Surat\\}\\}", viewUrl || "");
+  return txt;
+}
+
+function fetchQrBlobForDoc_(viewUrl, nomorAjuan, isPreview) {
+  if (typeof UrlFetchApp === "undefined" || !viewUrl) return null;
+  if (isPreview) {
+    const cKey = "fitk_preview_qr_b64_v1";
+    const cached = cacheGetJson_(cKey);
+    if (cached && cached.b64) {
+      try {
+        return Utilities.newBlob(Utilities.base64Decode(cached.b64), "image/png", `QR_${nomorAjuan}.png`);
+      } catch (_) {}
+    }
+  }
+  try {
+    const qrUrlImg = `https://quickchart.io/qr?size=150&margin=1&text=${encodeURIComponent(viewUrl)}`;
+    const respQr = UrlFetchApp.fetch(qrUrlImg, { muteHttpExceptions: true });
+    if (respQr.getResponseCode() >= 200 && respQr.getResponseCode() < 300) {
+      const blob = respQr.getBlob().setName(`QR_${nomorAjuan}.png`);
+      if (isPreview) {
+        try {
+          cachePutJson_("fitk_preview_qr_b64_v1", { b64: Utilities.base64Encode(blob.getBytes()) }, 21600);
+        } catch (_) {}
+      }
+      return blob;
+    }
+  } catch (_) {}
+  return null;
+}
+
+function renderGoogleDocToPdfBlob_(docId, nomorAjuan, letter, enriched, tablesDict, signer, viewUrl, tempFolder, options) {
+  const opts = options || {};
+  const tplFile = DriveApp.getFileById(docId);
+  const copyFile = tplFile.makeCopy(`_TMP_${nomorAjuan}`, tempFolder);
+  const copyId = copyFile.getId();
+  let htmlPreview = "";
+  try {
+    const doc = DocumentApp.openById(copyId);
+    const body = doc.getBody();
+    const bodyText = replacePlaceholdersInSection_(body, enriched, signer, viewUrl);
+    try {
+      if (doc.getHeader()) replacePlaceholdersInSection_(doc.getHeader(), enriched, signer, viewUrl);
+      if (doc.getFooter()) replacePlaceholdersInSection_(doc.getFooter(), enriched, signer, viewUrl);
+    } catch (_) {}
+
+    insertTablesIntoDocBody_(body, tablesDict, letter.theme_color_hex || "#0D949E");
+
+    try {
+      const qrBlob = fetchQrBlobForDoc_(viewUrl, nomorAjuan, Boolean(opts.isPreview));
+      if (qrBlob) {
+        let placedQr = false;
+        ["QR_CODE", "QR Code", "QR"].forEach((rawTag) => {
+          if (bodyText.indexOf(`{{${rawTag}}}`) === -1) return;
+          const hit = body.findText(`\\{\\{${rawTag}\\}\\}`);
+          if (hit) {
+            const el = hit.getElement();
+            const par = el.getParent().asParagraph();
+            el.asText().setText("");
+            const img = par.insertInlineImage(0, qrBlob);
+            img.setWidth(90).setHeight(90);
+            placedQr = true;
+          }
+        });
+        if (!placedQr && !opts.isPreview) {
+          const pQr = body.appendParagraph("");
+          const img = pQr.appendInlineImage(qrBlob);
+          img.setWidth(85).setHeight(85);
+          body.appendParagraph(`Verifikasi Keaslian Surat: ${viewUrl}`).setFontSize(8);
+        }
+      }
+    } catch (_) {}
+
+    doc.saveAndClose();
+    const pdfBlob = copyFile.getAs("application/pdf");
+
+    if (opts.withHtmlExport && typeof UrlFetchApp !== "undefined") {
+      try {
+        const expUrl = `https://docs.google.com/feeds/download/documents/export/Export?id=${copyId}&exportFormat=html`;
+        const expResp = UrlFetchApp.fetch(expUrl, {
+          headers: { Authorization: `Bearer ${ScriptApp.getOAuthToken()}` },
+          muteHttpExceptions: true,
+        });
+        if (expResp.getResponseCode() >= 200 && expResp.getResponseCode() < 300) {
+          htmlPreview = expResp.getContentText();
+        }
+      } catch (_) {}
+    }
+
+    return { pdfBlob, htmlPreview };
+  } finally {
+    try {
+      copyFile.setTrashed(true);
+    } catch (_) {}
+  }
+}
+
+function buildMode2LetterHtml_(nomorAjuan, letter, enriched, tablesDict, signer, viewUrl) {
+  const tplCfg = parseJsonSafe_(letter.template_body_json, {});
+  const accent = letter.theme_color_hex || "#0D949E";
+  const kvRows = [];
+  if (tplCfg.kv_keys && tplCfg.kv_keys.length) {
+    tplCfg.kv_keys.forEach((pair) => {
+      kvRows.push([pair[0], enriched[pair[1]] || "-"]);
+    });
+  } else {
+    Object.keys(enriched).forEach((k) => {
+      if (!["Email Aktif", "Nomor Surat", "Nomor Ajuan", "Tanggal Surat", "Bulan", "Tahun", "Nama Kaprodi", "NIP Kaprodi", "TTL", "JENJANG_PRODI", "ALAMAT_LENGKAP", "Link View Surat"].includes(k) && !k.endsWith("__other")) {
+        kvRows.push([k, enriched[k]]);
+      }
+    });
+  }
+
+  const kvHtml = kvRows
+    .map(([l, v]) => `<tr><td style="width:180px;padding:3px 6px;font-weight:bold;vertical-align:top;">${l}</td><td style="width:12px;vertical-align:top;">:</td><td style="padding:3px 6px;vertical-align:top;">${v || "-"}</td></tr>`)
+    .join("");
+
+  const placedInlineTables = {};
+  const tableKeys = Object.keys(tablesDict || {});
+  const bodyHtml = (tplCfg.body || ["adalah benar civitas Fakultas Ilmu Tarbiyah dan Keguruan UIN Syarif Hidayatullah Jakarta."])
+    .map((p) => {
+      const pTrim = String(p || "").trim();
+      const exactKey = tableKeys.find((gn) => {
+        const rowsG = tablesDict[gn];
+        return rowsG && rowsG.length && new RegExp(`^\\{\\{\\s*${gn.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\}\\}$`, "i").test(pTrim);
+      });
+      if (exactKey) {
+        placedInlineTables[exactKey] = true;
+        return renderHtmlTableBlock_(exactKey, tablesDict[exactKey], accent, false);
+      }
+      let outP = renderTemplateVars_(p, enriched);
+      tableKeys.forEach((gn) => {
+        const rowsG = tablesDict[gn];
+        if (!rowsG || !rowsG.length) return;
+        const re = new RegExp(`\\{\\{\\s*${gn.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\}\\}`, "gi");
+        if (re.test(outP)) {
+          placedInlineTables[gn] = true;
+          outP = outP.replace(re, renderHtmlTableBlock_(gn, rowsG, accent, false));
+        }
+      });
+      return `<p style="line-height:1.6;margin:8px 0;">${outP}</p>`;
+    })
+    .join("");
+
+  let tablesHtml = "";
+  tableKeys.forEach((gname) => {
+    const trows = tablesDict[gname];
+    if (trows && trows.length && !placedInlineTables[gname]) {
+      tablesHtml += renderHtmlTableBlock_(gname, trows, accent, true);
+    }
+  });
+
+  return `
+    <html><body style="font-family:Arial,sans-serif;font-size:12px;color:#111827;padding:28px 36px;">
+      <div style="text-align:center;border-bottom:3px solid ${accent};padding-bottom:10px;margin-bottom:18px;">
+        <div style="font-size:12px;font-weight:bold;">KEMENTERIAN AGAMA REPUBLIK INDONESIA</div>
+        <div style="font-size:14px;font-weight:bold;">UIN SYARIF HIDAYATULLAH JAKARTA</div>
+        <div style="font-size:15px;font-weight:bold;color:${accent};">FAKULTAS ILMU TARBIYAH DAN KEGURUAN</div>
+        <div style="font-size:10px;color:#475569;">Jl. Ir. H. Juanda No. 95 Ciputat 15412 • fitk.uinjkt.ac.id</div>
+      </div>
+      <div style="text-align:center;margin-bottom:16px;">
+        <div style="font-size:15px;font-weight:bold;text-decoration:underline;">${(tplCfg.title || letter.nama_surat).toUpperCase()}</div>
+        <div style="font-size:12px;font-weight:bold;">Nomor: ${enriched["Nomor Surat"]}</div>
+      </div>
+      <p>Dekan Fakultas Ilmu Tarbiyah dan Keguruan UIN Syarif Hidayatullah Jakarta menerangkan bahwa:</p>
+      <table style="width:100%;margin:10px 0;">${kvHtml}</table>
+      ${bodyHtml}
+      <table style="width:100%;margin-top:28px;">
+        <tr>
+          <td style="width:50%;vertical-align:bottom;">
+            ${generateQrSvgTag_(viewUrl)}
+            <div style="font-size:9px;color:#64748b;margin-top:4px;">Verifikasi Daring: ${nomorAjuan}</div>
+          </td>
+          <td style="width:50%;vertical-align:top;">
+            <div>Jakarta, ${enriched["Tanggal Surat"]}</div>
+            <div>${signer.a_n || "a.n. Dekan"}</div>
+            <div>${signer.jabatan || ""}</div>
+            <div style="height:44px;"></div>
+            <div style="font-weight:bold;text-decoration:underline;">${signer.nama || "-"}</div>
+            <div style="font-size:11px;">NIP. ${signer.nip || "-"}</div>
+          </td>
+        </tr>
+      </table>
+      ${tablesHtml}
+    </body></html>
+  `;
+}
+
 function buildLetterPreviewGas_(letter, fields, tableCols, u, body) {
   const valRes = validateAndNormalizeSubmission_(
     letter,
@@ -767,58 +967,63 @@ function buildLetterPreviewGas_(letter, fields, tableCols, u, body) {
   };
 
   const docId = extractDriveId_(letter.template_link);
-  const docLines = docId ? extractGoogleDocPreviewLines_(docId) : null;
   const tplCfg = parseJsonSafe_(letter.template_body_json, {});
 
-  if (docLines && docLines.length) {
-    const blocks = [];
-    const placedTables = {};
-    docLines.forEach((line) => {
-      const matchedTbl = tableKeys.find((gn) =>
-        new RegExp(`\\{\\{\\s*${String(gn).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\}\\}`, "i").test(line)
-      );
-      if (matchedTbl && tablesDict[matchedTbl] && tablesDict[matchedTbl].length) {
-        const beforeAfter = line.replace(
-          new RegExp(`\\{\\{\\s*${String(matchedTbl).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\}\\}`, "gi"),
-          ""
-        ).trim();
-        if (beforeAfter) blocks.push({ type: "text", text: mapDocLine(beforeAfter) });
-        blocks.push({
-          type: "table",
-          name: matchedTbl,
-          with_heading: false,
-          rows: tablesDict[matchedTbl],
-        });
-        placedTables[matchedTbl] = true;
-      } else {
-        blocks.push({ type: "text", text: mapDocLine(line) });
-      }
-    });
-    tableKeys.forEach((gn) => {
-      if (!placedTables[gn] && tablesDict[gn] && tablesDict[gn].length) {
-        blocks.push({ type: "table", name: gn, with_heading: true, rows: tablesDict[gn] });
-      }
-    });
-    return {
-      error: null,
-      preview: {
-        source_kind: "GOOGLE_DOCS",
-        title: tplCfg.title || letter.nama_surat,
-        nomor_surat_preview: nomorSuratPreview,
-        nomor_ajuan_preview: nomorAjuanPreview,
-        tanggal_surat: dtInfo.tanggal,
-        theme_color_hex: letter.theme_color_hex || "#0D949E",
-        blocks,
-        kv_rows: [],
+  // Exact 100% Google Docs Template Preview -> rendered directly as PDF + HTML export
+  if (docId) {
+    try {
+      const staging = getStagingFolderFast_();
+      const rendered = renderGoogleDocToPdfBlob_(
+        docId,
+        nomorAjuanPreview,
+        letter,
+        enriched,
+        tablesDict,
         signer,
-        tembusan: [],
-        clean_payload: cp,
-        clean_tables: tablesDict,
-      },
-    };
+        "https://surat-mahasiswa-fitk.pages.dev/?preview=1",
+        staging,
+        { isPreview: true, withHtmlExport: true }
+      );
+      const pdfB64 = Utilities.base64Encode(rendered.pdfBlob.getBytes());
+      const docLines = extractGoogleDocPreviewLines_(docId) || [];
+      const blocks = docLines.map((line) => ({ type: "text", text: mapDocLine(line) }));
+      return {
+        error: null,
+        preview: {
+          source_kind: "GOOGLE_DOCS",
+          title: tplCfg.title || letter.nama_surat,
+          nomor_surat_preview: nomorSuratPreview,
+          nomor_ajuan_preview: nomorAjuanPreview,
+          tanggal_surat: dtInfo.tanggal,
+          theme_color_hex: letter.theme_color_hex || "#0D949E",
+          pdf_base64: pdfB64,
+          html_preview: rendered.htmlPreview || "",
+          blocks,
+          kv_rows: [],
+          signer,
+          tembusan: [],
+          clean_payload: cp,
+          clean_tables: tablesDict,
+        },
+      };
+    } catch (_) {}
   }
 
-  // Fallback to BUILDER / template_body_json
+  // Fallback Mode 2 exact HTML & PDF Preview
+  const htmlDoc = buildMode2LetterHtml_(
+    nomorAjuanPreview,
+    letter,
+    enriched,
+    tablesDict,
+    signer,
+    "https://surat-mahasiswa-fitk.pages.dev/?preview=1"
+  );
+  let pdfB64 = "";
+  try {
+    const pdfBlob = Utilities.newBlob(htmlDoc, "text/html", `${nomorAjuanPreview}.html`).getAs("application/pdf");
+    pdfB64 = Utilities.base64Encode(pdfBlob.getBytes());
+  } catch (_) {}
+
   const kvRows = [];
   if (tplCfg.kv_keys && tplCfg.kv_keys.length) {
     tplCfg.kv_keys.forEach((pair) => {
@@ -866,6 +1071,8 @@ function buildLetterPreviewGas_(letter, fields, tableCols, u, body) {
       nomor_ajuan_preview: nomorAjuanPreview,
       tanggal_surat: dtInfo.tanggal,
       theme_color_hex: letter.theme_color_hex || "#0D949E",
+      pdf_base64: pdfB64,
+      html_preview: htmlDoc,
       intro: introParas,
       kv_rows: kvRows,
       blocks,
@@ -884,60 +1091,19 @@ function generatePdfBlobForLetter_(sub, letter, enriched, tablesDict, signer, vi
   // Mode 1: Gunakan Google Docs Template resmi jika template_link berisi ID / URL Google Docs
   if (docId) {
     try {
-      const tplFile = DriveApp.getFileById(docId);
-      const copyFile = tplFile.makeCopy(`_TMP_${sub.nomor_ajuan}`, targetFolder);
-      const doc = DocumentApp.openById(copyFile.getId());
-      const body = doc.getBody();
-      // Read full document text ONCE so we skip RPC calls for placeholders not present in this template!
-      const bodyText = body.getText() || "";
-
-      Object.keys(enriched).forEach((k) => {
-        if (bodyText.indexOf(`{{${k}}}`) !== -1) {
-          const escapedKey = k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-          body.replaceText(`\\{\\{${escapedKey}\\}\\}`, String(enriched[k] || "-"));
-        }
-      });
-      if (bodyText.indexOf("{{Nama Kaprodi}}") !== -1) body.replaceText("\\{\\{Nama Kaprodi\\}\\}", signer.nama || "-");
-      if (bodyText.indexOf("{{NIP Kaprodi}}") !== -1) body.replaceText("\\{\\{NIP Kaprodi\\}\\}", signer.nip || "-");
-      if (bodyText.indexOf("{{Link View Surat}}") !== -1) body.replaceText("\\{\\{Link View Surat\\}\\}", viewUrl || "");
-
-      // Place formatted tables inline at {{Nama Tabel}} (or cleanly below body if placeholder absent)
-      insertTablesIntoDocBody_(body, tablesDict, letter.theme_color_hex || "#0D949E");
-
-      // Auto-insert QR Code into Google Docs Template using fast QuickChart endpoint
-      try {
-        if (typeof UrlFetchApp !== "undefined" && viewUrl) {
-          const qrUrlImg = `https://quickchart.io/qr?size=150&margin=1&text=${encodeURIComponent(viewUrl)}`;
-          const respQr = UrlFetchApp.fetch(qrUrlImg, { muteHttpExceptions: true });
-          if (respQr.getResponseCode() >= 200 && respQr.getResponseCode() < 300) {
-            const qrBlob = respQr.getBlob().setName(`QR_${sub.nomor_ajuan}.png`);
-            let placedQr = false;
-            ["QR_CODE", "QR Code", "QR"].forEach((rawTag) => {
-              if (bodyText.indexOf(`{{${rawTag}}}`) === -1) return;
-              const hit = body.findText(`\\{\\{${rawTag}\\}\\}`);
-              if (hit) {
-                const el = hit.getElement();
-                const par = el.getParent().asParagraph();
-                el.asText().setText("");
-                const img = par.insertInlineImage(0, qrBlob);
-                img.setWidth(90).setHeight(90);
-                placedQr = true;
-              }
-            });
-            if (!placedQr) {
-              const pQr = body.appendParagraph("");
-              const img = pQr.appendInlineImage(qrBlob);
-              img.setWidth(85).setHeight(85);
-              body.appendParagraph(`Verifikasi Keaslian Surat: ${viewUrl}`).setFontSize(8);
-            }
-          }
-        }
-      } catch (_) {}
-
-      doc.saveAndClose();
-      const pdfBlob = copyFile.getAs("application/pdf").setName(pdfFileName);
+      const rendered = renderGoogleDocToPdfBlob_(
+        docId,
+        sub.nomor_ajuan,
+        letter,
+        enriched,
+        tablesDict,
+        signer,
+        viewUrl,
+        targetFolder,
+        { isPreview: false, withHtmlExport: false }
+      );
+      const pdfBlob = rendered.pdfBlob.setName(pdfFileName);
       const savedPdf = targetFolder.createFile(pdfBlob);
-      copyFile.setTrashed(true);
       try {
         savedPdf.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
       } catch (_) {}
@@ -948,95 +1114,7 @@ function generatePdfBlobForLetter_(sub, letter, enriched, tablesDict, signer, vi
   }
 
   // Mode 2: Render Official HTML-to-PDF dengan tema warna, Kop FITK, QR, TTD & Tabel Kelompok
-  const tplCfg = parseJsonSafe_(letter.template_body_json, {});
-  const accent = letter.theme_color_hex || "#0D949E";
-  const kvRows = [];
-  if (tplCfg.kv_keys && tplCfg.kv_keys.length) {
-    tplCfg.kv_keys.forEach((pair) => {
-      kvRows.push([pair[0], enriched[pair[1]] || "-"]);
-    });
-  } else {
-    Object.keys(enriched).forEach((k) => {
-      if (!["Email Aktif", "Nomor Surat", "Nomor Ajuan", "Tanggal Surat", "Bulan", "Tahun", "Nama Kaprodi", "NIP Kaprodi", "TTL", "JENJANG_PRODI", "ALAMAT_LENGKAP"].includes(k) && !k.endsWith("__other")) {
-        kvRows.push([k, enriched[k]]);
-      }
-    });
-  }
-
-  const kvHtml = kvRows
-    .map(([l, v]) => `<tr><td style="width:180px;padding:3px 6px;font-weight:bold;">${l}</td><td style="width:12px;">:</td><td style="padding:3px 6px;">${v || "-"}</td></tr>`)
-    .join("");
-
-  const placedInlineTables = {};
-  const tableKeys = Object.keys(tablesDict || {});
-  const bodyHtml = (tplCfg.body || ["adalah benar civitas Fakultas Ilmu Tarbiyah dan Keguruan UIN Syarif Hidayatullah Jakarta."])
-    .map((p) => {
-      const pTrim = String(p || "").trim();
-      const exactKey = tableKeys.find((gn) => {
-        const rowsG = tablesDict[gn];
-        return rowsG && rowsG.length && new RegExp(`^\\{\\{\\s*${gn.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\}\\}$`, "i").test(pTrim);
-      });
-      if (exactKey) {
-        placedInlineTables[exactKey] = true;
-        return renderHtmlTableBlock_(exactKey, tablesDict[exactKey], accent, false);
-      }
-      let outP = renderTemplateVars_(p, enriched);
-      tableKeys.forEach((gn) => {
-        const rowsG = tablesDict[gn];
-        if (!rowsG || !rowsG.length) return;
-        const re = new RegExp(`\\{\\{\\s*${gn.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\}\\}`, "gi");
-        if (re.test(outP)) {
-          placedInlineTables[gn] = true;
-          outP = outP.replace(re, renderHtmlTableBlock_(gn, rowsG, accent, false));
-        }
-      });
-      return `<p style="line-height:1.6;margin:8px 0;">${outP}</p>`;
-    })
-    .join("");
-
-  let tablesHtml = "";
-  tableKeys.forEach((gname) => {
-    const trows = tablesDict[gname];
-    if (trows && trows.length && !placedInlineTables[gname]) {
-      tablesHtml += renderHtmlTableBlock_(gname, trows, accent, true);
-    }
-  });
-
-  const htmlDoc = `
-    <html><body style="font-family:Arial,sans-serif;font-size:12px;color:#111827;padding:28px 36px;">
-      <div style="text-align:center;border-bottom:3px solid ${accent};padding-bottom:10px;margin-bottom:18px;">
-        <div style="font-size:12px;font-weight:bold;">KEMENTERIAN AGAMA REPUBLIK INDONESIA</div>
-        <div style="font-size:14px;font-weight:bold;">UIN SYARIF HIDAYATULLAH JAKARTA</div>
-        <div style="font-size:15px;font-weight:bold;color:${accent};">FAKULTAS ILMU TARBIYAH DAN KEGURUAN</div>
-        <div style="font-size:10px;color:#475569;">Jl. Ir. H. Juanda No. 95 Ciputat 15412 • fitk.uinjkt.ac.id</div>
-      </div>
-      <div style="text-align:center;margin-bottom:16px;">
-        <div style="font-size:15px;font-weight:bold;text-decoration:underline;">${(tplCfg.title || letter.nama_surat).toUpperCase()}</div>
-        <div style="font-size:12px;font-weight:bold;">Nomor: ${enriched["Nomor Surat"]}</div>
-      </div>
-      <p>Dekan Fakultas Ilmu Tarbiyah dan Keguruan UIN Syarif Hidayatullah Jakarta menerangkan bahwa:</p>
-      <table style="width:100%;margin:10px 0;">${kvHtml}</table>
-      ${bodyHtml}
-      <table style="width:100%;margin-top:28px;">
-        <tr>
-          <td style="width:50%;vertical-align:bottom;">
-            ${generateQrSvgTag_(viewUrl)}
-            <div style="font-size:9px;color:#64748b;margin-top:4px;">Verifikasi Daring: ${sub.nomor_ajuan}</div>
-          </td>
-          <td style="width:50%;vertical-align:top;">
-            <div>Jakarta, ${enriched["Tanggal Surat"]}</div>
-            <div>${signer.a_n || "a.n. Dekan"}</div>
-            <div>${signer.jabatan || ""}</div>
-            <div style="height:44px;"></div>
-            <div style="font-weight:bold;text-decoration:underline;">${signer.nama || "-"}</div>
-            <div style="font-size:11px;">NIP. ${signer.nip || "-"}</div>
-          </td>
-        </tr>
-      </table>
-      ${tablesHtml}
-    </body></html>
-  `;
-
+  const htmlDoc = buildMode2LetterHtml_(sub.nomor_ajuan, letter, enriched, tablesDict, signer, viewUrl);
   const pdfBlob = Utilities.newBlob(htmlDoc, "text/html", `${sub.nomor_ajuan}.html`)
     .getAs("application/pdf")
     .setName(pdfFileName);

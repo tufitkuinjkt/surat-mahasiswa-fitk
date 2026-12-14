@@ -209,6 +209,7 @@ const sandbox = {
     },
     computeDigest: (_alg, str) => Array.from(crypto.createHash("sha256").update(str, "utf8").digest()),
     base64Decode: (b64) => Buffer.from(b64, "base64"),
+    base64Encode: (bytes) => (Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes || "")).toString("base64"),
     newBlob: (data, mime, name) => makeBlob(data, mime, name),
     unzip: () => [],
   },
@@ -484,6 +485,8 @@ const prevApiRes = callApi("POST", "/api/submissions/preview", {
 assert.equal(prevApiRes.ok, true);
 assert.equal(prevApiRes.preview.clean_payload["Nama Lengkap"], "MAHASISWA UJI");
 assert.equal(prevApiRes.preview.clean_payload["Tanggal Mulai"], "31 Agustus 2026");
+assert.ok(prevApiRes.preview.pdf_base64 && Buffer.from(prevApiRes.preview.pdf_base64, "base64").toString("utf8").startsWith("%PDF-1.4"));
+assert.ok(prevApiRes.preview.html_preview && prevApiRes.preview.html_preview.includes("MAHASISWA UJI"));
 assert.ok(prevApiRes.preview.blocks.some((b) => b.type === "table" && b.name === "Daftar Anggota"));
 
 // Verify insertTablesIntoDocBody_ replaces {{Tabel Anggota}} inline with NO page break and proportional column widths

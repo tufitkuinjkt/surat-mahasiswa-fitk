@@ -1530,6 +1530,72 @@ class PersuratanHandler(BaseHTTPRequestHandler):
                 placed_tbls = set()
                 blocks: List[Dict[str, Any]] = []
 
+                # Render identical PDF preview bytes using generate_letter_pdf_bytes
+                kv_rows = []
+                if tpl_cfg.get("kv_keys"):
+                    for lbl, key in tpl_cfg["kv_keys"]:
+                        kv_rows.append((_map_prev_line(lbl), str(enriched.get(key, "-"))))
+                else:
+                    for k, v in clean_payload.items():
+                        if k != "Email Aktif" and not str(k).endswith("__other"):
+                            kv_rows.append((k, str(enriched.get(k, v or "-"))))
+
+                intro_paras = [_map_prev_line(p) for p in tpl_cfg.get("intro", [
+                    "Dekan Fakultas Ilmu Tarbiyah dan Keguruan UIN Syarif Hidayatullah Jakarta menerangkan bahwa:"
+                ])]
+                raw_body_list = tpl_cfg.get("body", [
+                    "adalah benar mahasiswa/civitas Fakultas Ilmu Tarbiyah dan Keguruan UIN Syarif Hidayatullah Jakarta.",
+                    "Demikian surat ini dibuat agar dapat dipergunakan sebagaimana mestinya.",
+                ])
+                body_paras_pdf = []
+                for p in raw_body_list:
+                    matched_gn = next(
+                        (gn for gn in table_keys if re.search(rf"\{{\{{\s*{re.escape(gn)}\s*\}}\}}", p, flags=re.IGNORECASE)),
+                        None,
+                    )
+                    if matched_gn:
+                        body_paras_pdf.append(p)
+                    else:
+                        body_paras_pdf.append(_map_prev_line(p))
+
+                table_data_pdf = None
+                if clean_tables:
+                    first_k = next(iter(clean_tables))
+                    trows_p = clean_tables[first_k]
+                    if trows_p:
+                        hdrs_p = ["No"] + list(trows_p[0].keys())
+                        table_data_pdf = {
+                            "key": first_k,
+                            "title": f"Lampiran: {first_k}",
+                            "headers": hdrs_p,
+                            "rows": [[str(ir)] + [str(tr.get(h, "")) for h in hdrs_p[1:]] for ir, tr in enumerate(trows_p, 1)],
+                        }
+
+                pdf_b64_prev = ""
+                try:
+                    pdf_bytes_prev = generate_letter_pdf_bytes({
+                        "title": _map_prev_line(tpl_cfg.get("title", letter["nama_surat"].upper())),
+                        "nomor_surat": nomor_surat_prev,
+                        "nomor_ajuan": nomor_ajuan_prev,
+                        "tanggal_surat": tgl_surat,
+                        "theme_color_hex": letter["theme_color_hex"],
+                        "accent_style": letter["accent_style"],
+                        "layout_type": letter["layout_type"],
+                        "hal": _map_prev_line(tpl_cfg.get("hal_tpl", letter["nama_surat"])),
+                        "lampiran": str(enriched.get("Lampiran", "1 Lembar")),
+                        "intro_paragraphs": intro_paras,
+                        "kv_rows": kv_rows,
+                        "body_paragraphs": body_paras_pdf,
+                        "signer": signer_dict,
+                        "tembusan": tpl_cfg.get("tembusan", ["Dekan FITK;"]),
+                        "catatan_list": tpl_cfg.get("catatan", []),
+                        "qr_url": f"{self._base_url()}/?page=surat&preview=1",
+                        "table_data": table_data_pdf,
+                    })
+                    pdf_b64_prev = base64.b64encode(pdf_bytes_prev).decode("ascii")
+                except Exception:
+                    pdf_b64_prev = ""
+
                 if docx_lines:
                     for line in docx_lines:
                         matched_gn = next(
@@ -1556,6 +1622,7 @@ class PersuratanHandler(BaseHTTPRequestHandler):
                             "nomor_ajuan_preview": nomor_ajuan_prev,
                             "tanggal_surat": tgl_surat,
                             "theme_color_hex": letter["theme_color_hex"],
+                            "pdf_base64": pdf_b64_prev,
                             "blocks": blocks,
                             "kv_rows": [],
                             "signer": signer_dict,
@@ -1566,22 +1633,7 @@ class PersuratanHandler(BaseHTTPRequestHandler):
                     })
                     return
 
-                kv_rows = []
-                if tpl_cfg.get("kv_keys"):
-                    for lbl, key in tpl_cfg["kv_keys"]:
-                        kv_rows.append([_map_prev_line(lbl), str(enriched.get(key, "-"))])
-                else:
-                    for k, v in clean_payload.items():
-                        if k != "Email Aktif" and not str(k).endswith("__other"):
-                            kv_rows.append([k, str(enriched.get(k, v or "-"))])
-
-                intro_paras = [_map_prev_line(p) for p in tpl_cfg.get("intro", [
-                    "Dekan Fakultas Ilmu Tarbiyah dan Keguruan UIN Syarif Hidayatullah Jakarta menerangkan bahwa:"
-                ])]
-                for p in tpl_cfg.get("body", [
-                    "adalah benar mahasiswa/civitas Fakultas Ilmu Tarbiyah dan Keguruan UIN Syarif Hidayatullah Jakarta.",
-                    "Demikian surat ini dibuat agar dapat dipergunakan sebagaimana mestinya.",
-                ]):
+                for p in raw_body_list:
                     matched_gn = next(
                         (gn for gn in table_keys if re.search(rf"\{{\{{\s*{re.escape(gn)}\s*\}}\}}", p, flags=re.IGNORECASE)),
                         None,
@@ -1607,8 +1659,9 @@ class PersuratanHandler(BaseHTTPRequestHandler):
                         "nomor_ajuan_preview": nomor_ajuan_prev,
                         "tanggal_surat": tgl_surat,
                         "theme_color_hex": letter["theme_color_hex"],
+                        "pdf_base64": pdf_b64_prev,
                         "intro": intro_paras,
-                        "kv_rows": kv_rows,
+                        "kv_rows": [[l, v] for l, v in kv_rows],
                         "blocks": blocks,
                         "signer": signer_dict,
                         "tembusan": tpl_cfg.get("tembusan", ["Dekan FITK;"]),

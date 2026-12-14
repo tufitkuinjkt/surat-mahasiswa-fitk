@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { AlertCircle, ArrowLeft, CheckCircle2, Eye, FileUp, Loader2, Plus, Send, Trash2 } from "lucide-react";
+import { AlertCircle, ArrowLeft, CheckCircle2, ExternalLink, Eye, FileUp, Loader2, Plus, Send, Trash2 } from "lucide-react";
 import { useApp } from "../../context/AppContext";
 import { apiRequest, applyTextCase, toIsoDateInput } from "../../lib/api";
 import Modal from "../ui/Modal";
@@ -140,11 +140,36 @@ export default function DynamicFormModal({ onSuccess }) {
   const [wilayahLoading, setWilayahLoading] = useState({ prov: false, kab: false, kec: false, kel: false });
   const [submitting, setSubmitting] = useState(false);
   const [previewState, setPreviewState] = useState({ open: false, loading: false, data: null });
+  const [previewViewMode, setPreviewViewMode] = useState("auto");
   const submittingRef = useRef(false);
   const lastInitKeyRef = useRef("");
 
   const fields = useMemo(() => letter?.fields || [], [letter]);
   const isAutoLetter = Boolean(letter) && !Boolean(Number(letter.requires_validation)) && !reviseSub;
+  const isMobileUa =
+    typeof navigator !== "undefined" && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+
+  const pdfBlobUrl = useMemo(() => {
+    const b64 = previewState.data?.pdf_base64;
+    if (!b64 || typeof window === "undefined") return "";
+    try {
+      const binStr = window.atob(String(b64).replace(/\s+/g, ""));
+      const bytes = new Uint8Array(binStr.length);
+      for (let i = 0; i < binStr.length; i += 1) {
+        bytes[i] = binStr.charCodeAt(i);
+      }
+      const blob = new Blob([bytes], { type: "application/pdf" });
+      return URL.createObjectURL(blob);
+    } catch (_) {
+      return "";
+    }
+  }, [previewState.data?.pdf_base64]);
+
+  useEffect(() => {
+    return () => {
+      if (pdfBlobUrl) URL.revokeObjectURL(pdfBlobUrl);
+    };
+  }, [pdfBlobUrl]);
 
   // Initialize form state ONLY when modal opens for a letter/revision (never reset on background cache refresh)
   useEffect(() => {
@@ -629,10 +654,10 @@ export default function DynamicFormModal({ onSuccess }) {
       }
     }
 
-    // For auto/non-validated letters, display full Preview Surat before final submission
+    // For auto/non-validated letters, render the real 100% template PDF/HTML preview before final submission
     if (isAutoLetter && !previewState.open) {
-      const draftPrev = buildInstantDraftPreview();
-      setPreviewState({ open: true, loading: true, data: draftPrev });
+      setPreviewViewMode("auto");
+      setPreviewState({ open: true, loading: true, data: null });
       try {
         const { mergedPayload, filesClean } = buildMergedSubmissionBody();
         const prevRes = await apiRequest("/api/submissions/preview", {
@@ -648,7 +673,7 @@ export default function DynamicFormModal({ onSuccess }) {
         if (prevRes?.preview) {
           setPreviewState({ open: true, loading: false, data: prevRes.preview });
         } else {
-          setPreviewState((prev) => ({ ...prev, loading: false }));
+          setPreviewState({ open: true, loading: false, data: buildInstantDraftPreview() });
         }
       } catch (err) {
         setPreviewState({ open: false, loading: false, data: null });
@@ -675,156 +700,212 @@ export default function DynamicFormModal({ onSuccess }) {
       }
       subtitle={
         previewState.open
-          ? "Periksa seluruh tulisan, ejaan, tanggal, dan tabel surat sebelum dikirim final."
+          ? "Preview dokumen asli 100% sesuai template sebelum diterbitkan otomatis."
           : letter.requires_validation
           ? letter.verifier_type === "PRODI"
             ? "Diverifikasi otomatis oleh Verifikator / Kaprodi Program Studi"
             : "Diverifikasi oleh Tim Akademik / TU FITK"
           : "Tanpa Validasi — Muncul preview surat terlebih dahulu sebelum terbit otomatis"
       }
-      maxWidth="max-w-3xl"
+      maxWidth={previewState.open ? "max-w-4xl" : "max-w-3xl"}
     >
-      {previewState.open && previewState.data ? (
+      {previewState.open ? (
         <div className="space-y-4">
-          <div className="p-3.5 rounded-xl bg-brand-50 border border-brand-200 flex flex-wrap items-center justify-between gap-2 text-xs text-brand-900">
-            <div className="flex items-center gap-2 font-semibold">
-              {previewState.loading ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin text-brand-600 shrink-0" />
-                  <span>Memuat teks asli template & validasi server...</span>
-                </>
-              ) : (
-                <>
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <span>
-                    Preview siap ({previewState.data.source_kind === "GOOGLE_DOCS" ? "Teks Template Google Docs" : previewState.data.source_kind === "DOCX" ? "Teks Template DOCX" : "Format Builder Resmi"}). Pastikan tulisan & data sudah benar.
-                  </span>
-                </>
-              )}
-            </div>
-            <Badge color="brand">Terbit Otomatis</Badge>
-          </div>
-
-          <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-7 shadow-sm space-y-4 max-h-[58vh] overflow-y-auto text-slate-900 font-serif text-sm">
-            <div
-              className="text-center pb-3 border-b-2"
-              style={{ borderColor: previewState.data.theme_color_hex || "#0D949E" }}
-            >
-              <div className="text-xs font-bold tracking-wide">KEMENTERIAN AGAMA REPUBLIK INDONESIA</div>
-              <div className="text-sm font-extrabold">UIN SYARIF HIDAYATULLAH JAKARTA</div>
-              <div
-                className="text-sm font-extrabold"
-                style={{ color: previewState.data.theme_color_hex || "#0D949E" }}
-              >
-                FAKULTAS ILMU TARBIYAH DAN KEGURUAN
-              </div>
-              <div className="text-[11px] font-sans text-slate-500 mt-0.5">
-                Jl. Ir. H. Juanda No. 95 Ciputat 15412 • fitk.uinjkt.ac.id
+          {previewState.loading || !previewState.data ? (
+            <div className="bg-slate-50 border border-slate-200 rounded-2xl h-[58vh] flex flex-col items-center justify-center gap-3 p-6 text-center">
+              <Loader2 className="w-8 h-8 animate-spin text-brand-600" />
+              <div className="space-y-1">
+                <p className="text-sm font-extrabold text-slate-800">
+                  Merender Preview Dokumen Asli dari Template...
+                </p>
+                <p className="text-xs text-slate-500 max-w-md">
+                  Menyiapkan Kop Surat, isi naskah, format tanggal, dan tata letak tabel persis 100% seperti file PDF hasil akhir.
+                </p>
               </div>
             </div>
+          ) : (() => {
+            const hasPdf = Boolean(pdfBlobUrl);
+            const hasHtml = Boolean(previewState.data.html_preview);
+            const resolvedMode =
+              previewViewMode === "auto"
+                ? isMobileUa && hasHtml
+                  ? "html"
+                  : hasPdf
+                  ? "pdf"
+                  : hasHtml
+                  ? "html"
+                  : "fallback"
+                : previewViewMode;
 
-            {previewState.data.source_kind !== "GOOGLE_DOCS" && previewState.data.source_kind !== "DOCX" && (
-              <div className="text-center space-y-0.5">
-                <div className="font-bold underline text-base uppercase">{previewState.data.title}</div>
-                <div className="text-xs font-semibold text-slate-700 font-sans">
-                  Nomor: {previewState.data.nomor_surat_preview}
+            return (
+              <>
+                <div className="p-3 rounded-xl bg-brand-50 border border-brand-200 flex flex-wrap items-center justify-between gap-2 text-xs text-brand-900">
+                  <div className="flex items-center gap-2 font-semibold">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <span>
+                      {hasPdf
+                        ? "Preview PDF Asli 100% Sesuai Template"
+                        : "Preview Naskah Surat Resmi"}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {hasPdf && hasHtml && (
+                      <div className="inline-flex bg-white border border-brand-200 rounded-lg p-0.5">
+                        <button
+                          type="button"
+                          onClick={() => setPreviewViewMode("pdf")}
+                          className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition ${
+                            resolvedMode === "pdf"
+                              ? "bg-brand-600 text-white"
+                              : "text-slate-600 hover:text-slate-900"
+                          }`}
+                        >
+                          PDF Asli (100%)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPreviewViewMode("html")}
+                          className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition ${
+                            resolvedMode === "html"
+                              ? "bg-brand-600 text-white"
+                              : "text-slate-600 hover:text-slate-900"
+                          }`}
+                        >
+                          Tampilan Mobile
+                        </button>
+                      </div>
+                    )}
+                    {hasPdf && (
+                      <a
+                        href={pdfBlobUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-brand-200 text-brand-700 hover:bg-brand-100/60 font-bold text-[11px]"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" /> Buka PDF Penuh
+                      </a>
+                    )}
+                  </div>
                 </div>
-              </div>
-            )}
 
-            {(previewState.data.intro || []).length > 0 && (
-              <div className="space-y-1.5 leading-relaxed">
-                {previewState.data.intro.map((p, i) => (
-                  <p key={i} className="whitespace-pre-line">{p}</p>
-                ))}
-              </div>
-            )}
-
-            {(previewState.data.kv_rows || []).length > 0 && (
-              <table className="w-full text-xs sm:text-sm font-serif border-collapse">
-                <tbody>
-                  {previewState.data.kv_rows.map(([lbl, v], idx) => (
-                    <tr key={idx}>
-                      <td className="py-0.5 pr-2 font-semibold align-top w-44 text-slate-700">{lbl}</td>
-                      <td className="py-0.5 pr-2 align-top w-3">:</td>
-                      <td className="py-0.5 align-top font-medium whitespace-pre-line">{v || "-"}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-
-            <div className="space-y-2.5 leading-relaxed">
-              {(previewState.data.blocks || []).map((blk, idx) => {
-                if (blk.type === "table" && Array.isArray(blk.rows) && blk.rows.length > 0) {
-                  const cols = Object.keys(blk.rows[0]);
-                  return (
-                    <div key={idx} className="my-2 font-sans">
-                      {blk.with_heading && (
-                        <div className="text-xs font-bold text-slate-800 mb-1.5">
-                          Lampiran: {blk.name}
-                        </div>
-                      )}
-                      <div className="overflow-x-auto border border-slate-300 rounded-lg">
-                        <table className="w-full border-collapse text-xs">
-                          <thead>
-                            <tr
-                              className="text-white"
-                              style={{ backgroundColor: previewState.data.theme_color_hex || "#0D949E" }}
-                            >
-                              <th className="border border-slate-300 px-2 py-1.5 text-center w-9">No</th>
-                              {cols.map((c) => (
-                                <th key={c} className="border border-slate-300 px-2 py-1.5 text-left whitespace-nowrap">
-                                  {c}
-                                </th>
-                              ))}
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {blk.rows.map((r, rIdx) => (
-                              <tr key={rIdx} className={rIdx % 2 === 1 ? "bg-slate-50" : "bg-white"}>
-                                <td className="border border-slate-300 px-2 py-1.5 text-center">{rIdx + 1}</td>
-                                {cols.map((c) => (
-                                  <td key={c} className="border border-slate-300 px-2 py-1.5 align-top">
-                                    {r[c] || "-"}
-                                  </td>
-                                ))}
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
+                {resolvedMode === "pdf" && hasPdf ? (
+                  <iframe
+                    src={`${pdfBlobUrl}#toolbar=0&navpanes=0&view=FitH`}
+                    title="Preview Surat Asli 100%"
+                    className="w-full h-[64vh] rounded-2xl border border-slate-200 bg-slate-100"
+                  />
+                ) : resolvedMode === "html" && hasHtml ? (
+                  <iframe
+                    srcDoc={previewState.data.html_preview}
+                    sandbox="allow-same-origin"
+                    title="Preview Dokumen Template"
+                    className="w-full h-[64vh] rounded-2xl border border-slate-200 bg-white"
+                  />
+                ) : (
+                  <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-7 shadow-sm space-y-4 max-h-[58vh] overflow-y-auto text-slate-900 font-serif text-sm">
+                    <div
+                      className="text-center pb-3 border-b-2"
+                      style={{ borderColor: previewState.data.theme_color_hex || "#0D949E" }}
+                    >
+                      <div className="text-xs font-bold tracking-wide">KEMENTERIAN AGAMA REPUBLIK INDONESIA</div>
+                      <div className="text-sm font-extrabold">UIN SYARIF HIDAYATULLAH JAKARTA</div>
+                      <div
+                        className="text-sm font-extrabold"
+                        style={{ color: previewState.data.theme_color_hex || "#0D949E" }}
+                      >
+                        FAKULTAS ILMU TARBIYAH DAN KEGURUAN
+                      </div>
+                      <div className="text-[11px] font-sans text-slate-500 mt-0.5">
+                        Jl. Ir. H. Juanda No. 95 Ciputat 15412 • fitk.uinjkt.ac.id
                       </div>
                     </div>
-                  );
-                }
-                return (
-                  <p key={idx} className="whitespace-pre-line leading-relaxed">
-                    {blk.text}
-                  </p>
-                );
-              })}
-            </div>
 
-            {previewState.data.source_kind !== "GOOGLE_DOCS" && previewState.data.signer && (
-              <div className="pt-4 grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs font-sans">
-                <div className="flex items-end">
-                  <div className="px-3 py-2 rounded-lg border border-dashed border-slate-300 text-[11px] text-slate-500">
-                    [QR Code & Link Verifikasi terbit otomatis]
+                    {previewState.data.source_kind !== "GOOGLE_DOCS" && previewState.data.source_kind !== "DOCX" && (
+                      <div className="text-center space-y-0.5">
+                        <div className="font-bold underline text-base uppercase">{previewState.data.title}</div>
+                        <div className="text-xs font-semibold text-slate-700 font-sans">
+                          Nomor: {previewState.data.nomor_surat_preview}
+                        </div>
+                      </div>
+                    )}
+
+                    {(previewState.data.intro || []).length > 0 && (
+                      <div className="space-y-1.5 leading-relaxed">
+                        {previewState.data.intro.map((p, i) => (
+                          <p key={i} className="whitespace-pre-line">{p}</p>
+                        ))}
+                      </div>
+                    )}
+
+                    {(previewState.data.kv_rows || []).length > 0 && (
+                      <table className="w-full text-xs sm:text-sm font-serif border-collapse">
+                        <tbody>
+                          {previewState.data.kv_rows.map(([lbl, v], idx) => (
+                            <tr key={idx}>
+                              <td className="py-0.5 pr-2 font-semibold align-top w-44 text-slate-700">{lbl}</td>
+                              <td className="py-0.5 pr-2 align-top w-3">:</td>
+                              <td className="py-0.5 align-top font-medium whitespace-pre-line">{v || "-"}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    )}
+
+                    <div className="space-y-2.5 leading-relaxed">
+                      {(previewState.data.blocks || []).map((blk, idx) => {
+                        if (blk.type === "table" && Array.isArray(blk.rows) && blk.rows.length > 0) {
+                          const cols = Object.keys(blk.rows[0]);
+                          return (
+                            <div key={idx} className="my-2 font-sans">
+                              {blk.with_heading && (
+                                <div className="text-xs font-bold text-slate-800 mb-1.5">
+                                  Lampiran: {blk.name}
+                                </div>
+                              )}
+                              <div className="overflow-x-auto border border-slate-300 rounded-lg">
+                                <table className="w-full border-collapse text-xs">
+                                  <thead>
+                                    <tr
+                                      className="text-white"
+                                      style={{ backgroundColor: previewState.data.theme_color_hex || "#0D949E" }}
+                                    >
+                                      <th className="border border-slate-300 px-2 py-1.5 text-center w-9">No</th>
+                                      {cols.map((c) => (
+                                        <th key={c} className="border border-slate-300 px-2 py-1.5 text-left whitespace-nowrap">
+                                          {c}
+                                        </th>
+                                      ))}
+                                    </tr>
+                                  </thead>
+                                  <tbody>
+                                    {blk.rows.map((r, rIdx) => (
+                                      <tr key={rIdx} className={rIdx % 2 === 1 ? "bg-slate-50" : "bg-white"}>
+                                        <td className="border border-slate-300 px-2 py-1.5 text-center">{rIdx + 1}</td>
+                                        {cols.map((c) => (
+                                          <td key={c} className="border border-slate-300 px-2 py-1.5 align-top">
+                                            {r[c] || "-"}
+                                          </td>
+                                        ))}
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                              </div>
+                            </div>
+                          );
+                        }
+                        return (
+                          <p key={idx} className="whitespace-pre-line leading-relaxed">
+                            {blk.text}
+                          </p>
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
-                <div className="space-y-0.5 text-slate-800">
-                  <div>Jakarta, {previewState.data.tanggal_surat}</div>
-                  {previewState.data.signer.a_n && <div>{previewState.data.signer.a_n}</div>}
-                  {previewState.data.signer.jabatan && <div>{previewState.data.signer.jabatan}</div>}
-                  <div className="h-10 flex items-center text-[11px] italic text-slate-400">
-                    [Tanda Tangan Resmi]
-                  </div>
-                  <div className="font-bold underline">{previewState.data.signer.nama || "-"}</div>
-                  <div>NIP. {previewState.data.signer.nip || "-"}</div>
-                </div>
-              </div>
-            )}
-          </div>
+                )}
+              </>
+            );
+          })()}
 
           {submitting && (
             <div className="p-3.5 rounded-xl bg-brand-50 border border-brand-200 flex items-center gap-2.5 text-xs font-bold text-brand-800">
