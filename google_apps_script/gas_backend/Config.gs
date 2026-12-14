@@ -63,11 +63,21 @@ function nowStr_() {
 }
 
 function formatIndoDate_(dateStr) {
-  let dt = new Date();
-  if (dateStr) {
-    const parsed = new Date(String(dateStr).slice(0, 10));
-    if (!isNaN(parsed.getTime())) dt = parsed;
+  if (dateStr && /^\d{4}-\d{2}-\d{2}/.test(String(dateStr).trim())) {
+    const parts = String(dateStr).trim().slice(0, 10).split("-");
+    const year = parts[0];
+    const month = Number(parts[1]);
+    const day = Number(parts[2]);
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      return {
+        tanggal: `${day} ${INDO_MONTHS[month]} ${year}`,
+        bulanRomawi: ROMAN_MONTHS[month],
+        bulan2Digit: month < 10 ? `0${month}` : String(month),
+        tahun: year,
+      };
+    }
   }
+  const dt = new Date();
   const day = Number(Utilities.formatDate(dt, "Asia/Jakarta", "d"));
   const month = Number(Utilities.formatDate(dt, "Asia/Jakarta", "M"));
   const year = Utilities.formatDate(dt, "Asia/Jakarta", "yyyy");

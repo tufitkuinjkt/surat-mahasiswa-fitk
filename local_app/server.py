@@ -132,8 +132,11 @@ def build_active_letters(conn: sqlite3.Connection) -> List[Dict[str, Any]]:
     return letters
 
 
+WIB_TZ = datetime.timezone(datetime.timedelta(hours=7))
+
+
 def now_str() -> str:
-    return datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    return datetime.datetime.now(WIB_TZ).strftime("%Y-%m-%d %H:%M:%S")
 
 
 def format_indo_date(date_str: Optional[str] = None) -> Tuple[str, str, str, str]:
@@ -142,9 +145,9 @@ def format_indo_date(date_str: Optional[str] = None) -> Tuple[str, str, str, str
         try:
             dt = datetime.datetime.strptime(date_str[:10], "%Y-%m-%d")
         except Exception:
-            dt = datetime.datetime.now()
+            dt = datetime.datetime.now(WIB_TZ)
     else:
-        dt = datetime.datetime.now()
+        dt = datetime.datetime.now(WIB_TZ)
     m = dt.month
     return f"{dt.day} {INDO_MONTHS[m]} {dt.year}", ROMAN_MONTHS[m], f"{m:02d}", str(dt.year)
 

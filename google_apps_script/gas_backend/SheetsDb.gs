@@ -121,6 +121,11 @@ function setupDatabaseAndDrive() {
   } else {
     ss = SpreadsheetApp.getActiveSpreadsheet() || SpreadsheetApp.create("DB_Persuratan_Digital_FITK");
     props.setProperty(PROP_KEYS.SPREADSHEET_ID, ss.getId());
+    try {
+      if (typeof ss.setSpreadsheetTimeZone === "function" && ss.getSpreadsheetTimeZone() !== "Asia/Jakarta") {
+        ss.setSpreadsheetTimeZone("Asia/Jakarta");
+      }
+    } catch (_) {}
   }
 
   // Create Folder Besar tree inside Google Drive
@@ -496,6 +501,24 @@ function ensureDosenRoleExists_() {
   }
 }
 
+const TIMESTAMP_COLS_SET = {
+  created_at: 1,
+  updated_at: 1,
+  verified_at: 1,
+  issued_at: 1,
+  sent_at: 1,
+  used_at: 1,
+};
+
+function formatCellWriteVal_(colName, val) {
+  if (val === undefined || val === null) return "";
+  if (TIMESTAMP_COLS_SET[colName] && typeof val === "string" && /^\d{4}-\d{2}-\d{2}/.test(val)) {
+    // Store timestamps as plain text in Google Sheets (via leading ') so Sheets never shifts timezone into Date objects
+    return val.startsWith("'") ? val : `'${val}`;
+  }
+  return val;
+}
+
 function sheetAll_(sheetName) {
   if (_SHEET_MEM_CACHE[sheetName]) return _SHEET_MEM_CACHE[sheetName];
   const ss = getSpreadsheet_();
@@ -507,13 +530,25 @@ function sheetAll_(sheetName) {
     _SHEET_MEM_CACHE[sheetName] = [];
     return [];
   }
+  let ssTz = "Asia/Jakarta";
+  try {
+    if (typeof ss.getSpreadsheetTimeZone === "function") {
+      ssTz = ss.getSpreadsheetTimeZone() || "Asia/Jakarta";
+    }
+  } catch (_) {}
   const vals = sh.getRange(2, 1, lastRow - 1, cols.length).getValues();
   const rows = vals
     .map((rowArr, idx) => {
       if (!rowArr.some((v) => v !== "" && v !== null && v !== undefined)) return null;
       const obj = { _rowIndex: idx + 2 };
       cols.forEach((c, ci) => {
-        obj[c] = rowArr[ci];
+        let cellVal = rowArr[ci];
+        if (cellVal instanceof Date || (cellVal && Object.prototype.toString.call(cellVal) === "[object Date]")) {
+          cellVal = Utilities.formatDate(cellVal, ssTz, "yyyy-MM-dd HH:mm:ss");
+        } else if (TIMESTAMP_COLS_SET[c] && typeof cellVal === "string" && cellVal.startsWith("'")) {
+          cellVal = cellVal.slice(1);
+        }
+        obj[c] = cellVal;
       });
       return obj;
     })
@@ -553,7 +588,7 @@ function sheetAppend_(sheetName, obj) {
   if (cols.includes("id") && !payload.id) {
     payload.id = nextIdFor_(sheetName);
   }
-  const rowVals = cols.map((c) => (payload[c] !== undefined && payload[c] !== null ? payload[c] : ""));
+  const rowVals = cols.map((c) => formatCellWriteVal_(c, payload[c]));
   sh.appendRow(rowVals);
   invalidateSheetCache_(sheetName);
   return payload;
@@ -568,7 +603,7 @@ function sheetReplaceAll_(sheetName, objectsList) {
   }
   if (objectsList && objectsList.length > 0) {
     const matrix = objectsList.map((o) =>
-      cols.map((c) => (o[c] !== undefined && o[c] !== null ? o[c] : ""))
+      cols.map((c) => formatCellWriteVal_(c, o[c]))
     );
     sh.getRange(2, 1, matrix.length, cols.length).setValues(matrix);
   }
@@ -583,7 +618,7 @@ function sheetUpdateBy_(sheetName, matchCol, matchVal, patchObj) {
   rows.forEach((r) => {
     if (String(r[matchCol]) === String(matchVal)) {
       const merged = { ...r, ...patchObj };
-      const rowVals = cols.map((c) => (merged[c] !== undefined && merged[c] !== null ? merged[c] : ""));
+      const rowVals = cols.map((c) => formatCellWriteVal_(c, merged[c]));
       sh.getRange(r._rowIndex, 1, 1, cols.length).setValues([rowVals]);
       updated += 1;
     }
@@ -605,7 +640,7 @@ function sheetAppendBatch_(sheetName, objectsList) {
       payload.id = nextId++;
     }
     saved.push(payload);
-    return cols.map((c) => (payload[c] !== undefined && payload[c] !== null ? payload[c] : ""));
+    return cols.map((c) => formatCellWriteVal_(c, payload[c]));
   });
   const startRow = Math.max(2, sh.getLastRow() + 1);
   sh.getRange(startRow, 1, matrix.length, cols.length).setValues(matrix);

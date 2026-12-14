@@ -127,9 +127,14 @@ function makeSheetWrapper(ssObj, shName) {
 
 function makeSsWrapper(ssId) {
   const ssObj = mockSheetsStore.get(ssId);
+  ssObj.tz = ssObj.tz || "Asia/Jakarta";
   return {
     getId: () => ssId,
     getUrl: () => `https://docs.google.com/spreadsheets/d/${ssId}/edit`,
+    getSpreadsheetTimeZone: () => ssObj.tz,
+    setSpreadsheetTimeZone: (tz) => {
+      ssObj.tz = tz;
+    },
     getSheets: () => [...ssObj.sheets.keys()].map((n) => makeSheetWrapper(ssObj, n)),
     getSheetByName: (n) => (ssObj.sheets.has(n) ? makeSheetWrapper(ssObj, n) : null),
     insertSheet: (n) => {
@@ -186,14 +191,16 @@ const sandbox = {
     DigestAlgorithm: { SHA_256: "sha256" },
     Charset: { UTF_8: "utf8" },
     getUuid: () => crypto.randomUUID(),
-    formatDate: (dt, _tz, fmt) => {
-      const d = new Date(dt);
+    formatDate: (dt, tz, fmt) => {
+      const baseMs = new Date(dt).getTime();
+      const offsetMs = tz === "Asia/Jakarta" ? 7 * 3600 * 1000 : 0;
+      const d = new Date(baseMs + offsetMs);
       const pad = (n) => String(n).padStart(2, "0");
-      if (fmt === "d") return String(d.getDate());
-      if (fmt === "M") return String(d.getMonth() + 1);
-      if (fmt === "yyyy") return String(d.getFullYear());
-      if (fmt === "yyyyMMdd_HHmmss") return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
-      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+      if (fmt === "d") return String(d.getUTCDate());
+      if (fmt === "M") return String(d.getUTCMonth() + 1);
+      if (fmt === "yyyy") return String(d.getUTCFullYear());
+      if (fmt === "yyyyMMdd_HHmmss") return `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}_${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}${pad(d.getUTCSeconds())}`;
+      return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`;
     },
     computeDigest: (_alg, str) => Array.from(crypto.createHash("sha256").update(str, "utf8").digest()),
     base64Decode: (b64) => Buffer.from(b64, "base64"),
@@ -405,6 +412,17 @@ assert.equal(afterResetStats.total_users, 1);
 const restoreRes = callApi("POST", "/api/admin/restore", { backup: bkpRes }, admTok);
 assert.ok(restoreRes.restored.submissions >= 2);
 assert.equal(callApi("GET", "/api/admin/stats", {}, admTok).total_letters, 1);
+
+// 8. Verify WIB timestamp consistency (plain text ' prefix stripped on read & raw Date object formatted cleanly without UTC 'Z' shift)
+const emailRowsSh = mockSheetsStore.get(scriptProps.get("FITK_SPREADSHEET_ID")).sheets.get("EMAIL_OUTBOX");
+assert.ok(emailRowsSh.length >= 2);
+const sentAtWritten = emailRowsSh[1][7];
+assert.ok(String(sentAtWritten).startsWith("'20"), "Timestamp must be written with leading apostrophe so Google Sheets preserves exact WIB string!");
+emailRowsSh[1][7] = new Date("2026-12-14T08:41:11.000Z"); // simulates raw Date in Sheets
+ctx.invalidateSheetCache_("EMAIL_OUTBOX");
+const outboxAfterDate = callApi("GET", "/api/email-outbox");
+const oldestMail = outboxAfterDate.emails[outboxAfterDate.emails.length - 1];
+assert.equal(oldestMail.sent_at, "2026-12-14 15:41:11");
 
 console.log(JSON.stringify({
   gas_mock_status: "ALL_PASSED",
