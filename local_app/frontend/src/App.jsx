@@ -15,7 +15,7 @@ import VerifierPage from "./pages/VerifierPage";
 import AdminPage from "./pages/AdminPage";
 import PublicSuratPage from "./pages/PublicSuratPage";
 
-function MaintenanceView({ message, onReload, reloading }) {
+function MaintenanceView({ message, copyrightText, onReload, reloading }) {
   return (
     <div className="min-h-screen flex flex-col bg-[#F6FBFC]">
       <header className="bg-white/95 border-b border-slate-100 px-4 sm:px-6 py-3.5">
@@ -82,7 +82,7 @@ function MaintenanceView({ message, onReload, reloading }) {
           </div>
 
           <div className="pt-5 border-t border-slate-100 text-center text-xs text-slate-500">
-            © Copyright 2026 | FITK UIN Syarif Hidayatullah Jakarta x Sulthan Hadist
+            {copyrightText || "© Copyright 2026 | FITK UIN Syarif Hidayatullah Jakarta x Sulthan Hadist"}
           </div>
         </motion.div>
       </main>
@@ -116,6 +116,7 @@ function AppShell() {
       <>
         <MaintenanceView
           message={siteSettings?.maintenance_message}
+          copyrightText={siteSettings?.footer_copyright}
           reloading={apiBusy}
           onReload={() => refreshPublicData(true).catch(() => {})}
         />

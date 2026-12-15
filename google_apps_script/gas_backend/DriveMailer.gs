@@ -53,7 +53,7 @@ function buildBrandedHtmlEmail_(subject, plainBody, triggerType, meta) {
           ${ctaHtml}
         </div>
         <div style="background:#0f172a;color:#94a3b8;padding:14px 24px;font-size:11px;text-align:center;">
-          &copy; Copyright 2026 | FITK UIN Syarif Hidayatullah Jakarta x Sulthan Hadist
+          ${String(getSetting_("footer_copyright", "© Copyright 2026 | FITK UIN Syarif Hidayatullah Jakarta x Sulthan Hadist") || "© Copyright 2026 | FITK UIN Syarif Hidayatullah Jakarta x Sulthan Hadist").replace(/</g, "&lt;")}
         </div>
       </div>
     </div>

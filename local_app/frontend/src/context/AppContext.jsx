@@ -28,6 +28,7 @@ const DEFAULT_SITE_SETTINGS = {
   maintenance_mode: "0",
   maintenance_message:
     "Sistem sedang dalam pemeliharaan berkala untuk peningkatan layanan. Silakan coba kembali beberapa saat lagi.",
+  footer_copyright: "© Copyright 2026 | FITK UIN Syarif Hidayatullah Jakarta x Sulthan Hadist",
   dev_access_valid: false,
 };
 

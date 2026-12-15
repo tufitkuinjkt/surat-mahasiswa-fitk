@@ -616,6 +616,7 @@ def run_all_tests() -> dict:
         cli.request("PUT", "/api/admin/settings", {
             "banner_enabled": "0",
             "banner_title": "Banner Kustom FITK",
+            "footer_copyright": "© 2026 FITK Test Copyright",
             "maintenance_mode": "1",
             "maintenance_message": "Sedang perbaikan sistem.",
             "maintenance_dev_key": "rahasia-fitk-99",
@@ -625,6 +626,7 @@ def run_all_tests() -> dict:
         _, boot_pub = cli.request("GET", "/api/bootstrap", expect_status=200)
         assert boot_pub["settings"]["banner_enabled"] == "0"
         assert boot_pub["settings"]["banner_image_url"] == b_up["url"]
+        assert boot_pub["settings"]["footer_copyright"] == "© 2026 FITK Test Copyright"
         assert boot_pub["settings"]["maintenance_mode"] == "1"
         assert boot_pub["settings"]["dev_access_valid"] is False
         assert "maintenance_dev_key" not in boot_pub["settings"]

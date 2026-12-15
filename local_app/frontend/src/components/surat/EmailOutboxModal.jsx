@@ -7,7 +7,7 @@ import Badge from "../ui/Badge";
 import Button from "../ui/Button";
 
 export default function EmailOutboxModal() {
-  const { outboxOpen, setOutboxOpen, refreshOutboxCount } = useApp();
+  const { outboxOpen, setOutboxOpen, refreshOutboxCount, siteSettings } = useApp();
   const [emails, setEmails] = useState([]);
   const [loading, setLoading] = useState(false);
 
@@ -108,7 +108,8 @@ export default function EmailOutboxModal() {
                 </div>
 
                 <div className="bg-navy-950 text-slate-400 px-4 py-2 text-[10px] text-center">
-                  &copy; Copyright 2026 | FITK UIN Syarif Hidayatullah Jakarta x Sulthan Hadist
+                  {siteSettings?.footer_copyright ||
+                    "© Copyright 2026 | FITK UIN Syarif Hidayatullah Jakarta x Sulthan Hadist"}
                 </div>
               </div>
             );

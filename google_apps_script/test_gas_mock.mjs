@@ -599,6 +599,7 @@ assert.ok(upBannerRes.url.includes("lh3.googleusercontent.com/d/"));
 callApi("PUT", "/api/admin/settings", {
   banner_enabled: "0",
   banner_title: "Banner GAS Custom",
+  footer_copyright: "© 2026 FITK GAS Custom",
   maintenance_mode: "1",
   maintenance_message: "Sedang pemeliharaan GAS.",
   maintenance_dev_key: "gas-dev-secret",
@@ -607,6 +608,7 @@ callApi("PUT", "/api/admin/settings", {
 const pubMaintBoot = callApi("GET", "/api/bootstrap");
 assert.equal(pubMaintBoot.settings.banner_enabled, "0");
 assert.equal(pubMaintBoot.settings.banner_image_url, upBannerRes.url);
+assert.equal(pubMaintBoot.settings.footer_copyright, "© 2026 FITK GAS Custom");
 assert.equal(pubMaintBoot.settings.maintenance_mode, "1");
 assert.equal(pubMaintBoot.settings.dev_access_valid, false);
 assert.equal(pubMaintBoot.settings.maintenance_dev_key, undefined);

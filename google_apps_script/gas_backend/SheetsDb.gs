@@ -521,6 +521,7 @@ const _FAST_SETTING_PROP_MAP = {
   maintenance_mode: PROP_KEYS.MAINTENANCE_MODE,
   maintenance_message: PROP_KEYS.MAINTENANCE_MESSAGE,
   maintenance_dev_key: PROP_KEYS.MAINTENANCE_DEV_KEY,
+  footer_copyright: PROP_KEYS.FOOTER_COPYRIGHT,
 };
 
 function getSetting_(key, defaultVal) {
@@ -599,6 +600,10 @@ function getPublicSiteSettingsGas_(devCandidate) {
         "maintenance_message",
         "Sistem sedang dalam pemeliharaan berkala untuk peningkatan layanan. Silakan coba kembali beberapa saat lagi."
       ) || "Sistem sedang dalam pemeliharaan berkala untuk peningkatan layanan. Silakan coba kembali beberapa saat lagi."
+    ),
+    footer_copyright: String(
+      getSetting_("footer_copyright", "© Copyright 2026 | FITK UIN Syarif Hidayatullah Jakarta x Sulthan Hadist") ||
+        "© Copyright 2026 | FITK UIN Syarif Hidayatullah Jakarta x Sulthan Hadist"
     ),
     dev_access_valid: isDevKeyValidGas_(devCandidate),
   };

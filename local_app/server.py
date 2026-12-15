@@ -108,6 +108,10 @@ def get_public_site_settings(conn: sqlite3.Connection, dev_candidate: str = "") 
             )
             or "Sistem sedang dalam pemeliharaan berkala untuk peningkatan layanan. Silakan coba kembali beberapa saat lagi."
         ),
+        "footer_copyright": str(
+            get_setting(conn, "footer_copyright", "© Copyright 2026 | FITK UIN Syarif Hidayatullah Jakarta x Sulthan Hadist")
+            or "© Copyright 2026 | FITK UIN Syarif Hidayatullah Jakarta x Sulthan Hadist"
+        ),
         "dev_access_valid": is_dev_key_valid(conn, dev_candidate),
     }
 
@@ -2007,6 +2011,12 @@ class PersuratanHandler(BaseHTTPRequestHandler):
                         )
                     if "maintenance_dev_key" in body:
                         set_setting(conn, "maintenance_dev_key", str(body.get("maintenance_dev_key") or "").strip() or "fitk-dev-2026")
+                    if "footer_copyright" in body:
+                        set_setting(
+                            conn,
+                            "footer_copyright",
+                            str(body.get("footer_copyright") or "© Copyright 2026 | FITK UIN Syarif Hidayatullah Jakarta x Sulthan Hadist").strip(),
+                        )
                     log_audit(conn, u["email"], u["role_code"], "UPDATE_SETTINGS", "app_settings", json.dumps(body))
                     conn.commit()
                     cur_last = int(get_setting(conn, "nomor_induk_last", "227") or 227)

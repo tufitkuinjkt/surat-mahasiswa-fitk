@@ -70,6 +70,7 @@ export default function AdminSettingsTab() {
     maintenance_message:
       "Sistem sedang dalam pemeliharaan berkala untuk peningkatan layanan. Silakan coba kembali beberapa saat lagi.",
     maintenance_dev_key: "fitk-dev-2026",
+    footer_copyright: "© Copyright 2026 | FITK UIN Syarif Hidayatullah Jakarta x Sulthan Hadist",
   });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -98,6 +99,9 @@ export default function AdminSettingsTab() {
             d.settings.maintenance_message ||
             "Sistem sedang dalam pemeliharaan berkala untuk peningkatan layanan. Silakan coba kembali beberapa saat lagi.",
           maintenance_dev_key: d.settings.maintenance_dev_key || "fitk-dev-2026",
+          footer_copyright:
+            d.settings.footer_copyright ||
+            "© Copyright 2026 | FITK UIN Syarif Hidayatullah Jakarta x Sulthan Hadist",
         }));
       }
     } catch (err) {
@@ -129,6 +133,9 @@ export default function AdminSettingsTab() {
           maintenance_mode: form.maintenance_mode === "1" ? "1" : "0",
           maintenance_message: String(form.maintenance_message || "").trim(),
           maintenance_dev_key: String(form.maintenance_dev_key || "").trim() || "fitk-dev-2026",
+          footer_copyright:
+            String(form.footer_copyright || "").trim() ||
+            "© Copyright 2026 | FITK UIN Syarif Hidayatullah Jakarta x Sulthan Hadist",
         },
       });
       if (res?.settings) {
@@ -271,6 +278,16 @@ export default function AdminSettingsTab() {
               onChange={(e) => setForm((p) => ({ ...p, portal_base_url: e.target.value }))}
               placeholder="https://surat-mahasiswa-fitk.pages.dev"
               required
+            />
+          </FieldLabel>
+          <FieldLabel
+            label="Teks Copyright Footer (Website & Email)"
+            hint="Ditampilkan pada footer halaman utama, halaman maintenance, dan footer email notifikasi."
+          >
+            <Input
+              value={form.footer_copyright || ""}
+              onChange={(e) => setForm((p) => ({ ...p, footer_copyright: e.target.value }))}
+              placeholder="© Copyright 2026 | FITK UIN Syarif Hidayatullah Jakarta x Sulthan Hadist"
             />
           </FieldLabel>
         </div>

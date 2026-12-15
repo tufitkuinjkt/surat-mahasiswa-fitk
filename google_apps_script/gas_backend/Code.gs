@@ -1055,6 +1055,14 @@ function handleApiRequest_(method, path, query, body, token) {
         const dKey = String(body.maintenance_dev_key || "").trim() || "fitk-dev-2026";
         setSetting_("maintenance_dev_key", dKey);
       }
+      if (body.footer_copyright !== undefined) {
+        setSetting_(
+          "footer_copyright",
+          String(
+            body.footer_copyright || "© Copyright 2026 | FITK UIN Syarif Hidayatullah Jakarta x Sulthan Hadist"
+          ).trim()
+        );
+      }
       invalidatePublicCaches_();
       logAudit_(u.email, u.role_code, "UPDATE_SETTINGS", "APP_SETTINGS", JSON.stringify(body));
       const newLast = Number(getSetting_("nomor_induk_last", "227") || 227);
