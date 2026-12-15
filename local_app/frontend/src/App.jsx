@@ -1,5 +1,5 @@
 import React from "react";
-import { Loader2, Lock, RefreshCw, ShieldCheck, Wrench } from "lucide-react";
+import { Loader2, RefreshCw, ShieldCheck, Wrench } from "lucide-react";
 import { AnimatePresence, motion, MotionConfig } from "framer-motion";
 import { AppProvider, useApp } from "./context/AppContext";
 import Navbar from "./components/layout/Navbar";
@@ -15,17 +15,22 @@ import VerifierPage from "./pages/VerifierPage";
 import AdminPage from "./pages/AdminPage";
 import PublicSuratPage from "./pages/PublicSuratPage";
 
-function MaintenanceView({ message, onReload, onAdminLogin, reloading }) {
+function MaintenanceView({ message, onReload, reloading }) {
   return (
     <div className="min-h-screen flex flex-col bg-[#F6FBFC]">
       <header className="bg-white/95 border-b border-slate-100 px-4 sm:px-6 py-3.5">
         <div className="max-w-5xl mx-auto flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <img
-              src="/images/logo_fitk.png"
-              alt="Logo FITK UIN Jakarta"
-              className="w-9 h-9 object-contain"
-            />
+            <div className="w-9 h-9 rounded-xl bg-white border border-brand-200 p-0.5 shadow-sm flex items-center justify-center shrink-0 overflow-hidden">
+              <img
+                src="/images/logo_fitk.jpg"
+                alt="Logo FITK UIN Jakarta"
+                className="w-full h-full object-contain rounded-lg"
+                onError={(e) => {
+                  e.currentTarget.style.display = "none";
+                }}
+              />
+            </div>
             <div>
               <div className="text-sm font-extrabold tracking-tight text-slate-900">
                 FITK <span className="text-brand-600">PERSURATAN</span>
@@ -76,15 +81,8 @@ function MaintenanceView({ message, onReload, onAdminLogin, reloading }) {
             </button>
           </div>
 
-          <div className="pt-5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500">
-            <span>© 2026 FITK UIN Syarif Hidayatullah Jakarta</span>
-            <button
-              type="button"
-              onClick={onAdminLogin}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-brand-50 text-slate-700 hover:text-brand-700 font-bold transition"
-            >
-              <Lock className="w-3.5 h-3.5" /> Akses Masuk Admin →
-            </button>
+          <div className="pt-5 border-t border-slate-100 text-center text-xs text-slate-500">
+            © Copyright 2026 | FITK UIN Syarif Hidayatullah Jakarta x Sulthan Hadist
           </div>
         </motion.div>
       </main>
@@ -120,7 +118,6 @@ function AppShell() {
           message={siteSettings?.maintenance_message}
           reloading={apiBusy}
           onReload={() => refreshPublicData(true).catch(() => {})}
-          onAdminLogin={() => navigate("login")}
         />
         <ToastContainer toasts={toasts} onRemove={removeToast} />
       </>
