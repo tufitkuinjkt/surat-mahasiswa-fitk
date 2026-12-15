@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Eye, EyeOff, KeyRound, LogIn, ShieldCheck, UserPlus } from "lucide-react";
+import { AlertTriangle, Eye, EyeOff, KeyRound, LogIn, ShieldCheck, UserPlus } from "lucide-react";
 import { useApp } from "../context/AppContext";
 import { apiRequest, setAuthToken } from "../lib/api";
 import Card from "../components/ui/Card";
@@ -8,7 +8,9 @@ import { FieldLabel, Input, Select } from "../components/ui/Input";
 import { FadeUp } from "../components/ui/Motion";
 
 export default function AuthPage({ initialMode = "login" }) {
-  const { masters, route, setUser, navigate, toast, refreshOutboxCount, setOutboxOpen } = useApp();
+  const { masters, route, siteSettings, setUser, navigate, toast, refreshOutboxCount, setOutboxOpen } = useApp();
+  const isMaintenancePublic =
+    String(siteSettings?.maintenance_mode || "0") === "1" && !siteSettings?.dev_access_valid;
   const [mode, setMode] = useState(
     route.token ? "reset" : initialMode
   ); // login | register | forgot | reset
@@ -118,6 +120,22 @@ export default function AuthPage({ initialMode = "login" }) {
 
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+      {isMaintenancePublic && (
+        <div className="mb-6 p-4 rounded-2xl bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-900">
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            <div>
+              <div className="font-extrabold">Mode Pemeliharaan (Maintenance) Sedang Aktif</div>
+              <div className="text-amber-800 mt-0.5">
+                Pendaftaran dan login mahasiswa ditutup sementara. Halaman ini khusus untuk akses masuk Administrator (Superadmin).
+              </div>
+            </div>
+          </div>
+          <Button type="button" size="xs" variant="outline" onClick={() => navigate("home")}>
+            ← Kembali ke Halaman Maintenance
+          </Button>
+        </div>
+      )}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <FadeUp className="lg:col-span-7">
           <Card>

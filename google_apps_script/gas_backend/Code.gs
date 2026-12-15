@@ -360,8 +360,8 @@ function handleApiRequest_(method, path, query, body, token) {
   };
 
   // --- AUTH ---
-  if (path === "/api/auth/login" && method === "POST") return handleLogin_(body);
-  if (path === "/api/auth/register" && method === "POST") return handleRegister_(body);
+  if (path === "/api/auth/login" && method === "POST") return handleLogin_(body, query);
+  if (path === "/api/auth/register" && method === "POST") return handleRegister_(body, query);
   if (path === "/api/auth/forgot-password" && method === "POST") return handleForgotPassword_(body, getPortalUrlLazy_());
   if (path === "/api/auth/reset-password" && method === "POST") return handleResetPassword_(body);
 
@@ -373,14 +373,13 @@ function handleApiRequest_(method, path, query, body, token) {
 
   // --- PUBLIC BOOTSTRAP, MASTERS & CATALOG ---
   if (path === "/api/bootstrap" && method === "GET") {
-    const portalUrl = getPortalUrlLazy_();
     const pub = buildMastersPublicGas_();
     return {
       status: 200,
       data: {
         ...pub,
         letters: getActiveLettersCachedGas_(),
-        settings: { portal_base_url: portalUrl },
+        settings: getPublicSiteSettingsGas_(query.dev || ""),
       },
     };
   }
@@ -572,6 +571,12 @@ function handleApiRequest_(method, path, query, body, token) {
   if (path === "/api/submissions" && method === "POST") {
     if (["SUPERADMIN", "DOSEN"].includes(u.role_code)) {
       return { status: 403, data: { error: "Akun Admin dan Dosen tidak diperkenankan mengisi pengajuan surat." } };
+    }
+    if (String(getSetting_("maintenance_mode", "0")) === "1" && !isDevKeyValidGas_(query.dev || body.dev_key)) {
+      return {
+        status: 503,
+        data: { error: "Website sedang dalam pemeliharaan (Maintenance). Pengajuan surat sementara ditutup." },
+      };
     }
     const activeCached = getActiveLettersCachedGas_();
     let letter = activeCached.find((l) => Number(l.id) === Number(body.letter_id));
@@ -997,6 +1002,8 @@ function handleApiRequest_(method, path, query, body, token) {
             last_nomor_surat_resmi: lastResmi,
             nomor_surat_pattern_default: fmtDef,
             next_nomor_surat_preview: nextPreview,
+            ...getPublicSiteSettingsGas_(query.dev || ""),
+            maintenance_dev_key: String(getSetting_("maintenance_dev_key", "fitk-dev-2026") || "fitk-dev-2026"),
           },
         },
       };
@@ -1018,6 +1025,37 @@ function handleApiRequest_(method, path, query, body, token) {
         const dCfg = Math.max(0, Math.min(8, Number(body.nomor_surat_digits || 0)));
         setSetting_("nomor_surat_digits", String(dCfg));
       }
+      if (body.banner_enabled !== undefined) {
+        const be = body.banner_enabled === false || String(body.banner_enabled) === "0" ? "0" : "1";
+        setSetting_("banner_enabled", be);
+      }
+      if (body.banner_image_url !== undefined) {
+        setSetting_("banner_image_url", String(body.banner_image_url || "").trim());
+      }
+      if (body.banner_title !== undefined) {
+        setSetting_("banner_title", String(body.banner_title || "Layanan Surat Mahasiswa FITK").trim());
+      }
+      if (body.banner_subtitle !== undefined) {
+        setSetting_("banner_subtitle", String(body.banner_subtitle || "UIN Syarif Hidayatullah Jakarta").trim());
+      }
+      if (body.maintenance_mode !== undefined) {
+        const mm = body.maintenance_mode === true || String(body.maintenance_mode) === "1" ? "1" : "0";
+        setSetting_("maintenance_mode", mm);
+      }
+      if (body.maintenance_message !== undefined) {
+        setSetting_(
+          "maintenance_message",
+          String(
+            body.maintenance_message ||
+              "Sistem sedang dalam pemeliharaan berkala untuk peningkatan layanan. Silakan coba kembali beberapa saat lagi."
+          ).trim()
+        );
+      }
+      if (body.maintenance_dev_key !== undefined) {
+        const dKey = String(body.maintenance_dev_key || "").trim() || "fitk-dev-2026";
+        setSetting_("maintenance_dev_key", dKey);
+      }
+      invalidatePublicCaches_();
       logAudit_(u.email, u.role_code, "UPDATE_SETTINGS", "APP_SETTINGS", JSON.stringify(body));
       const newLast = Number(getSetting_("nomor_induk_last", "227") || 227);
       const digitsCfg = Number(getSetting_("nomor_surat_digits", "0") || 0);
@@ -1041,9 +1079,39 @@ function handleApiRequest_(method, path, query, body, token) {
             last_nomor_surat_resmi: lastResmi,
             nomor_surat_pattern_default: fmtDef,
             next_nomor_surat_preview: nextPreview,
+            ...getPublicSiteSettingsGas_(query.dev || ""),
+            maintenance_dev_key: String(getSetting_("maintenance_dev_key", "fitk-dev-2026") || "fitk-dev-2026"),
           },
         },
       };
+    }
+
+    if (path === "/api/admin/upload-banner" && method === "POST") {
+      const b64 = String(body.base64 || "");
+      if (!b64) return { status: 400, data: { error: "File gambar banner wajib dipilih." } };
+      const { system } = getDriveFolders_();
+      const rawName = String(body.name || "banner_fitk.jpg");
+      const ext = rawName.includes(".") ? rawName.split(".").pop().toLowerCase() : "jpg";
+      const mime =
+        ext === "png"
+          ? "image/png"
+          : ext === "webp"
+          ? "image/webp"
+          : ext === "gif"
+          ? "image/gif"
+          : "image/jpeg";
+      const rawB64 = b64.includes(",") ? b64.split(",").pop() : b64;
+      const bytes = Utilities.base64Decode(rawB64);
+      const fname = `banner_fitk_${Date.now()}.${ext}`;
+      const f = system.createFile(Utilities.newBlob(bytes, mime, fname));
+      try {
+        f.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+      } catch (_) {}
+      const bannerUrl = `https://lh3.googleusercontent.com/d/${f.getId()}=w1400`;
+      setSetting_("banner_image_url", bannerUrl);
+      invalidatePublicCaches_();
+      logAudit_(u.email, u.role_code, "UPLOAD_BANNER", fname, bannerUrl);
+      return { status: 200, data: { ok: true, url: bannerUrl, file_id: f.getId(), message: "Gambar banner berhasil diunggah & diaktifkan!" } };
     }
 
     if (path === "/api/admin/drive-tree" && method === "GET") {
@@ -1287,7 +1355,7 @@ function handleApiRequest_(method, path, query, body, token) {
           bootstrap: {
             ...pub,
             letters: lets,
-            settings: { portal_base_url: getPortalUrlLazy_() },
+            settings: getPublicSiteSettingsGas_(query.dev || ""),
           },
         },
       };

@@ -514,6 +514,13 @@ const _FAST_SETTING_PROP_MAP = {
   nomor_induk_last: PROP_KEYS.NOMOR_INDUK_LAST,
   nomor_surat_digits: PROP_KEYS.NOMOR_SURAT_DIGITS,
   nomor_surat_pattern_default: PROP_KEYS.NOMOR_SURAT_PATTERN_DEFAULT,
+  banner_enabled: PROP_KEYS.BANNER_ENABLED,
+  banner_image_url: PROP_KEYS.BANNER_IMAGE_URL,
+  banner_title: PROP_KEYS.BANNER_TITLE,
+  banner_subtitle: PROP_KEYS.BANNER_SUBTITLE,
+  maintenance_mode: PROP_KEYS.MAINTENANCE_MODE,
+  maintenance_message: PROP_KEYS.MAINTENANCE_MESSAGE,
+  maintenance_dev_key: PROP_KEYS.MAINTENANCE_DEV_KEY,
 };
 
 function getSetting_(key, defaultVal) {
@@ -521,10 +528,10 @@ function getSetting_(key, defaultVal) {
   const propKey = _FAST_SETTING_PROP_MAP[key];
   if (propKey) {
     const pv = props.getProperty(propKey);
-    if (pv !== null && pv !== "") return pv;
+    if (pv !== null) return pv;
   }
   const cSettings = cacheGetJson_("fitk_app_settings_map_v1");
-  if (cSettings && cSettings[key] !== undefined && cSettings[key] !== "") {
+  if (cSettings && cSettings[key] !== undefined) {
     return String(cSettings[key]);
   }
   try {
@@ -567,6 +574,34 @@ function getPortalBaseUrl_() {
     .trim()
     .replace(/\/$/, "");
   return v || "https://surat-mahasiswa-fitk.pages.dev";
+}
+
+function isDevKeyValidGas_(devCandidate) {
+  const cand = String(devCandidate || "").trim();
+  if (!cand) return false;
+  const realKey = String(getSetting_("maintenance_dev_key", "fitk-dev-2026") || "fitk-dev-2026").trim();
+  return Boolean(realKey && cand === realKey);
+}
+
+function getPublicSiteSettingsGas_(devCandidate) {
+  const portalUrl = getPortalBaseUrl_();
+  const bEnabled = String(getSetting_("banner_enabled", "1"));
+  const mMode = String(getSetting_("maintenance_mode", "0"));
+  return {
+    portal_base_url: portalUrl,
+    banner_enabled: bEnabled === "0" ? "0" : "1",
+    banner_image_url: String(getSetting_("banner_image_url", "") || ""),
+    banner_title: String(getSetting_("banner_title", "Layanan Surat Mahasiswa FITK") || "Layanan Surat Mahasiswa FITK"),
+    banner_subtitle: String(getSetting_("banner_subtitle", "UIN Syarif Hidayatullah Jakarta") || "UIN Syarif Hidayatullah Jakarta"),
+    maintenance_mode: mMode === "1" ? "1" : "0",
+    maintenance_message: String(
+      getSetting_(
+        "maintenance_message",
+        "Sistem sedang dalam pemeliharaan berkala untuk peningkatan layanan. Silakan coba kembali beberapa saat lagi."
+      ) || "Sistem sedang dalam pemeliharaan berkala untuk peningkatan layanan. Silakan coba kembali beberapa saat lagi."
+    ),
+    dev_access_valid: isDevKeyValidGas_(devCandidate),
+  };
 }
 
 function ensureDosenRoleExists_() {

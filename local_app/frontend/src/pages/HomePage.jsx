@@ -37,9 +37,17 @@ const ICON_TILES = [
 ];
 
 export default function HomePage() {
-  const { user, letters, masters, openLetterForm, navigate } = useApp();
+  const { user, letters, masters, siteSettings, openLetterForm, navigate } = useApp();
   const [search, setSearch] = useState("");
   const [catFilter, setCatFilter] = useState("Semua");
+  const [bannerFallback, setBannerFallback] = useState(false);
+
+  const bannerEnabled = String(siteSettings?.banner_enabled ?? "1") !== "0";
+  const bannerSrc = !bannerFallback && siteSettings?.banner_image_url
+    ? siteSettings.banner_image_url
+    : "/images/banner_surat_fitk.jpg";
+  const bannerTitle = siteSettings?.banner_title || "Layanan Surat Mahasiswa FITK";
+  const bannerSubtitle = siteSettings?.banner_subtitle || "UIN Syarif Hidayatullah Jakarta";
 
   const categories = useMemo(() => {
     const cats = new Set(letters.map((x) => x.kategori).filter(Boolean));
@@ -68,7 +76,13 @@ export default function HomePage() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 pb-14 lg:pt-12 lg:pb-16">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
             {/* Hero Left Copy */}
-            <FadeUp className="lg:col-span-5 space-y-5">
+            <FadeUp
+              className={
+                bannerEnabled
+                  ? "lg:col-span-5 space-y-5"
+                  : "lg:col-span-12 max-w-3xl mx-auto text-center space-y-5 flex flex-col items-center"
+              }
+            >
               <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-white/90 border border-brand-200/80 text-[11px] font-bold tracking-wider uppercase text-brand-700 shadow-sm">
                 <Sparkles className="w-3.5 h-3.5 text-brand-600" />
                 <span>Unggul, Profesional, Kompetitif</span>
@@ -81,12 +95,12 @@ export default function HomePage() {
                 </span>
               </h1>
 
-              <p className="text-sm sm:text-base text-slate-600 leading-relaxed max-w-xl">
+              <p className={`text-sm sm:text-base text-slate-600 leading-relaxed max-w-xl ${bannerEnabled ? "" : "mx-auto"}`}>
                 Portal resmi layanan pengajuan dan pelacakan surat mahasiswa Fakultas Ilmu
                 Tarbiyah dan Keguruan UIN Syarif Hidayatullah Jakarta secara daring.
               </p>
 
-              <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 pt-1">
+              <div className={`flex flex-wrap items-center gap-2.5 sm:gap-3 pt-1 ${bannerEnabled ? "" : "justify-center"}`}>
                 {!isRestrictedRole && (
                   <a href="#katalog-surat">
                     <Button size="md">
@@ -107,34 +121,37 @@ export default function HomePage() {
               </div>
             </FadeUp>
 
-            {/* Hero Right Visual Card — Banner Surat Mahasiswa FITK */}
-            <motion.div
-              initial={{ opacity: 0.92, scale: 0.98 }}
-              animate={{ opacity: 1, scale: 1 }}
-              transition={{ duration: 0.25, ease: "easeOut" }}
-              className="lg:col-span-7 relative"
-            >
-              <div className="relative rounded-2xl overflow-hidden border border-white shadow-soft bg-white p-2">
-                <img
-                  src="/images/banner_surat_fitk.jpg"
-                  alt="Banner Surat Mahasiswa FITK UIN Jakarta"
-                  className="w-full h-auto block rounded-xl object-contain"
-                />
-                <div className="px-4 py-3 mt-2 bg-white/95 rounded-xl border border-brand-100 flex items-center justify-between gap-3">
-                  <div>
-                    <div className="text-xs sm:text-sm font-extrabold text-slate-900">
-                      Layanan Surat Mahasiswa FITK
+            {/* Hero Right Visual Card — Banner Surat Mahasiswa FITK (Editable & Toggleable) */}
+            {bannerEnabled && (
+              <motion.div
+                initial={{ opacity: 0.92, scale: 0.98 }}
+                animate={{ opacity: 1, scale: 1 }}
+                transition={{ duration: 0.25, ease: "easeOut" }}
+                className="lg:col-span-7 relative"
+              >
+                <div className="relative rounded-2xl overflow-hidden border border-white shadow-soft bg-white p-2">
+                  <img
+                    src={bannerSrc}
+                    onError={() => setBannerFallback(true)}
+                    alt={bannerTitle}
+                    className="w-full h-auto max-h-[380px] block rounded-xl object-cover"
+                  />
+                  <div className="px-4 py-3 mt-2 bg-white/95 rounded-xl border border-brand-100 flex items-center justify-between gap-3">
+                    <div>
+                      <div className="text-xs sm:text-sm font-extrabold text-slate-900">
+                        {bannerTitle}
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        {bannerSubtitle}
+                      </div>
                     </div>
-                    <div className="text-[11px] text-slate-500">
-                      UIN Syarif Hidayatullah Jakarta
-                    </div>
+                    <span className="px-2.5 py-1 rounded-lg bg-brand-50 text-brand-700 text-[11px] font-bold">
+                      Portal Daring
+                    </span>
                   </div>
-                  <span className="px-2.5 py-1 rounded-lg bg-brand-50 text-brand-700 text-[11px] font-bold">
-                    Portal Daring
-                  </span>
                 </div>
-              </div>
-            </motion.div>
+              </motion.div>
+            )}
           </div>
 
           {/* 2. Floating 3-Column KPI Strip */}

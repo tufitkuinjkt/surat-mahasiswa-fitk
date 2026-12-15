@@ -62,6 +62,30 @@ export function clearAuthSession() {
   } catch (_) {}
 }
 
+const DEV_PREVIEW_KEY_SS = "fitk_dev_preview_key_v1";
+
+export function getDevPreviewKey() {
+  try {
+    return sessionStorage.getItem(DEV_PREVIEW_KEY_SS) || "";
+  } catch (_) {
+    return "";
+  }
+}
+
+export function setDevPreviewKey(val) {
+  try {
+    const clean = String(val || "").trim();
+    if (clean) sessionStorage.setItem(DEV_PREVIEW_KEY_SS, clean);
+    else sessionStorage.removeItem(DEV_PREVIEW_KEY_SS);
+  } catch (_) {}
+}
+
+export function clearDevPreviewKey() {
+  try {
+    sessionStorage.removeItem(DEV_PREVIEW_KEY_SS);
+  } catch (_) {}
+}
+
 const GAS_WEBAPP_URL = import.meta.env.VITE_GAS_WEBAPP_URL || "";
 const BOOTSTRAP_CACHE_KEY = "fitk_bootstrap_swr_v1";
 const BOOTSTRAP_TTL_MS = 120 * 1000;
@@ -113,16 +137,21 @@ export function invalidateBootstrapCache() {
 
 export async function apiRequest(url, options = {}) {
   const tok = getAuthToken();
+  const devKey = getDevPreviewKey();
   const method = (options.method || "GET").toUpperCase();
   const bodyObj = options.body && typeof options.body === "object" ? options.body : undefined;
   const silent = Boolean(options.silent);
+  const [rawPath, rawQs] = String(url).split("?");
+  let finalQs = rawQs || "";
+  if (devKey && !/(?:^|&)dev=/.test(finalQs)) {
+    finalQs = finalQs ? `${finalQs}&dev=${encodeURIComponent(devKey)}` : `dev=${encodeURIComponent(devKey)}`;
+  }
 
   if (!silent) _bumpLoading(1);
   try {
     // Mode 1: Running embedded inside Google Apps Script HtmlService
     if (typeof window !== "undefined" && window.google?.script?.run) {
       return await new Promise((resolve, reject) => {
-        const [rawPath, rawQs] = String(url).split("?");
         window.google.script.run
           .withSuccessHandler((resStr) => {
             const parsed = typeof resStr === "string" ? JSON.parse(resStr) : resStr;
@@ -134,7 +163,7 @@ export async function apiRequest(url, options = {}) {
             JSON.stringify({
               method,
               path: rawPath,
-              query: rawQs || "",
+              query: finalQs,
               token: tok,
               body: bodyObj || {},
             })
@@ -144,11 +173,10 @@ export async function apiRequest(url, options = {}) {
 
     // Mode 2: External React host talking to deployed Google Apps Script Web App URL
     if (GAS_WEBAPP_URL) {
-      const [rawPath, rawQs] = String(url).split("?");
       const payloadJson = JSON.stringify({
         method,
         path: rawPath,
-        query: rawQs || "",
+        query: finalQs,
         token: tok,
         body: bodyObj || {},
       });
@@ -191,6 +219,7 @@ export async function apiRequest(url, options = {}) {
     // Mode 3: Local Python/SQLite backend (/api/...)
     const headers = { ...(options.headers || {}) };
     if (tok) headers.Authorization = `Bearer ${tok}`;
+    if (devKey) headers["X-Dev-Key"] = devKey;
 
     const fetchOpts = { ...options, headers };
     if (bodyObj && !(bodyObj instanceof FormData)) {
@@ -198,7 +227,8 @@ export async function apiRequest(url, options = {}) {
       fetchOpts.body = JSON.stringify(bodyObj);
     }
 
-    const res = await fetch(url, fetchOpts);
+    const fetchUrl = finalQs ? `${rawPath}?${finalQs}` : rawPath;
+    const res = await fetch(fetchUrl, fetchOpts);
     const ctype = res.headers.get("content-type") || "";
     const data = ctype.includes("application/json") ? await res.json() : await res.text();
     if (!res.ok) {

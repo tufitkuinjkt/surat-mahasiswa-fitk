@@ -58,7 +58,7 @@ function getAuthUserFromToken_(token) {
   return enriched;
 }
 
-function handleLogin_(body) {
+function handleLogin_(body, query) {
   const rawIdent = String(body.email || "").trim();
   const ident = rawIdent.toLowerCase();
   const pwd = String(body.password || "");
@@ -66,6 +66,16 @@ function handleLogin_(body) {
     (u) => String(u.email).toLowerCase() === ident || (String(u.nim_nip || "").trim() !== "" && String(u.nim_nip).trim().toLowerCase() === ident)
   );
   if (!user) return { status: 401, data: { error: "Email/NIM atau password salah." } };
+  const maintOn = String(getSetting_("maintenance_mode", "0")) === "1";
+  const devBypass = isDevKeyValidGas_((query && query.dev) || body.dev_key);
+  if (maintOn && user.role_code !== "SUPERADMIN" && !devBypass) {
+    return {
+      status: 503,
+      data: {
+        error: "Website sedang dalam pemeliharaan (Maintenance). Saat ini hanya Administrator atau akses Dev Preview yang dapat masuk.",
+      },
+    };
+  }
   if (user.status === "PENDING") {
     return { status: 403, data: { error: "Akun Anda masih menunggu verifikasi oleh Superadmin atau Verifikator Tim Akademik." } };
   }
@@ -89,7 +99,15 @@ function handleLogin_(body) {
   return { status: 200, data: { token: tok, user: enriched } };
 }
 
-function handleRegister_(body) {
+function handleRegister_(body, query) {
+  const maintOn = String(getSetting_("maintenance_mode", "0")) === "1";
+  const devBypass = isDevKeyValidGas_((query && query.dev) || body.dev_key);
+  if (maintOn && !devBypass) {
+    return {
+      status: 503,
+      data: { error: "Website sedang dalam pemeliharaan (Maintenance). Pendaftaran akun sementara ditutup." },
+    };
+  }
   const lock = LockService.getScriptLock();
   lock.waitLock(15000);
   try {

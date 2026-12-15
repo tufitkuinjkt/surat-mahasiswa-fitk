@@ -590,6 +590,38 @@ const hdrStyle = docCellStyles.find((s) => s.r === 0 && s.c === 0);
 assert.equal(hdrStyle.bg, "#E5E7EB");
 assert.equal(hdrStyle.fg, "#000000");
 
+// 11. Editable/Toggleable Hero Banner + Web Maintenance Mode with Dev Preview Link & Admin Access
+const png1pxB64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+const upBannerRes = callApi("POST", "/api/admin/upload-banner", { name: "banner_gas.png", base64: png1pxB64 }, admTok);
+assert.equal(upBannerRes.ok, true);
+assert.ok(upBannerRes.url.includes("lh3.googleusercontent.com/d/"));
+
+callApi("PUT", "/api/admin/settings", {
+  banner_enabled: "0",
+  banner_title: "Banner GAS Custom",
+  maintenance_mode: "1",
+  maintenance_message: "Sedang pemeliharaan GAS.",
+  maintenance_dev_key: "gas-dev-secret",
+}, admTok);
+
+const pubMaintBoot = callApi("GET", "/api/bootstrap");
+assert.equal(pubMaintBoot.settings.banner_enabled, "0");
+assert.equal(pubMaintBoot.settings.banner_image_url, upBannerRes.url);
+assert.equal(pubMaintBoot.settings.maintenance_mode, "1");
+assert.equal(pubMaintBoot.settings.dev_access_valid, false);
+assert.equal(pubMaintBoot.settings.maintenance_dev_key, undefined);
+
+const devMaintBoot = callApi("GET", "/api/bootstrap", {}, "", "dev=gas-dev-secret");
+assert.equal(devMaintBoot.settings.dev_access_valid, true);
+
+// Non-admin login & registration must be blocked during maintenance without dev token; SUPERADMIN stays allowed
+assert.ok(callApi("POST", "/api/auth/login", { email: "mhs.gas@uinjkt.ac.id", password: "password123" }).error);
+assert.ok(callApi("POST", "/api/auth/register", { nama_lengkap: "x", nim_nip: "99", email: "x@uin.ac.id", password: "password123" }).error);
+assert.ok(callApi("POST", "/api/auth/login", { email: "admin@fitk.uinjkt.ac.id", password: "admin123" }).token);
+assert.ok(callApi("POST", "/api/auth/login", { email: "mhs.gas@uinjkt.ac.id", password: "password123", dev_key: "gas-dev-secret" }).token);
+
+callApi("PUT", "/api/admin/settings", { banner_enabled: "1", maintenance_mode: "0" }, admTok);
+
 console.log(JSON.stringify({
   gas_mock_status: "ALL_PASSED",
   prodi_imported: impRes.prodi,

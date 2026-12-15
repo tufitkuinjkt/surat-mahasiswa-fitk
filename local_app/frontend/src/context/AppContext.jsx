@@ -2,21 +2,57 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import {
   apiRequest,
   clearAuthSession,
+  clearDevPreviewKey,
   getAuthToken,
   getBootstrapCached,
   getCachedUser,
+  getDevPreviewKey,
   invalidateBootstrapCache,
   isSessionIdleExpired,
   setAuthToken,
   setBootstrapCached,
   setCachedUser,
+  setDevPreviewKey,
   subscribeApiLoading,
   touchUserActivity,
 } from "../lib/api";
 
 const AppContext = createContext(null);
 
+const DEFAULT_SITE_SETTINGS = {
+  portal_base_url: "https://surat-mahasiswa-fitk.pages.dev",
+  banner_enabled: "1",
+  banner_image_url: "",
+  banner_title: "Layanan Surat Mahasiswa FITK",
+  banner_subtitle: "UIN Syarif Hidayatullah Jakarta",
+  maintenance_mode: "0",
+  maintenance_message:
+    "Sistem sedang dalam pemeliharaan berkala untuk peningkatan layanan. Silakan coba kembali beberapa saat lagi.",
+  dev_access_valid: false,
+};
+
+function syncDevKeyFromUrl() {
+  if (typeof window === "undefined") return "";
+  try {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("exit_dev") === "1") {
+      clearDevPreviewKey();
+      url.searchParams.delete("exit_dev");
+      url.searchParams.delete("dev");
+      window.history.replaceState({}, "", url);
+      return "";
+    }
+    const devParam = url.searchParams.get("dev");
+    if (devParam) {
+      setDevPreviewKey(devParam);
+      return devParam;
+    }
+  } catch (_) {}
+  return getDevPreviewKey();
+}
+
 function parseUrlRoute() {
+  syncDevKeyFromUrl();
   const sp = new URLSearchParams(window.location.search);
   const p = sp.get("page") || "home";
   return {
@@ -54,6 +90,7 @@ export function AppProvider({ children }) {
     }
   }, []);
   const [letters, setLetters] = useState([]);
+  const [siteSettings, setSiteSettings] = useState(DEFAULT_SITE_SETTINGS);
   const [masters, setMasters] = useState({
     prodi: [],
     kaprodi: [],
@@ -117,11 +154,25 @@ export function AppProvider({ children }) {
   const refreshPublicData = useCallback(async (forceFresh = false) => {
     if (forceFresh) invalidateBootstrapCache();
     const boot = await apiRequest("/api/bootstrap", { silent: !forceFresh && Boolean(getBootstrapCached()?.data) });
-    const { letters: bootLetters = [], settings: _settings, ...mRest } = boot || {};
+    const { letters: bootLetters = [], settings: bootSettings, ...mRest } = boot || {};
     setMasters(mRest);
     setLetters(bootLetters);
+    if (bootSettings) {
+      setSiteSettings((prev) => ({ ...prev, ...bootSettings }));
+    }
     setBootstrapCached(boot);
   }, []);
+
+  const exitDevPreview = useCallback(async () => {
+    clearDevPreviewKey();
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("dev");
+      url.searchParams.delete("exit_dev");
+      window.history.replaceState({}, "", url);
+    } catch (_) {}
+    await refreshPublicData(true);
+  }, [refreshPublicData]);
 
   const refreshAuth = useCallback(async () => {
     const tok = getAuthToken();
@@ -171,18 +222,19 @@ export function AppProvider({ children }) {
   }, []);
 
   useEffect(() => {
+    syncDevKeyFromUrl();
     const cached = getBootstrapCached();
     if (cached?.data) {
-      const { letters: cLetters = [], settings: _s, ...cMasters } = cached.data;
+      const { letters: cLetters = [], settings: cSettings, ...cMasters } = cached.data;
       setMasters(cMasters);
       setLetters(cLetters);
+      if (cSettings) setSiteSettings((prev) => ({ ...prev, ...cSettings }));
       setBooting(false);
     }
     (async () => {
       try {
-        const jobs = [];
-        // Skip heavy bootstrap roundtrip when SWR cache is still fresh (<2 min)
-        if (!cached?.fresh) jobs.push(refreshPublicData(false));
+        // Always revalidate bootstrap in background so maintenance mode & banner toggles take effect immediately
+        const jobs = [refreshPublicData(false)];
         if (getAuthToken()) jobs.push(refreshAuth());
         await Promise.all(jobs);
       } catch (_) {
@@ -261,6 +313,9 @@ export function AppProvider({ children }) {
         setUser,
         letters,
         setLetters,
+        siteSettings,
+        setSiteSettings,
+        exitDevPreview,
         masters,
         setMasters,
         outboxCount,

@@ -82,6 +82,36 @@ def get_portal_base_url(conn: sqlite3.Connection, fallback: str = "https://surat
     return val or fallback
 
 
+def is_dev_key_valid(conn: sqlite3.Connection, candidate: str = "") -> bool:
+    cand = str(candidate or "").strip()
+    if not cand:
+        return False
+    real_key = (get_setting(conn, "maintenance_dev_key", "fitk-dev-2026") or "fitk-dev-2026").strip()
+    return bool(real_key and secrets.compare_digest(cand, real_key))
+
+
+def get_public_site_settings(conn: sqlite3.Connection, dev_candidate: str = "") -> Dict[str, Any]:
+    b_enabled = str(get_setting(conn, "banner_enabled", "1")).strip()
+    m_mode = str(get_setting(conn, "maintenance_mode", "0")).strip()
+    return {
+        "portal_base_url": get_portal_base_url(conn),
+        "banner_enabled": "0" if b_enabled == "0" else "1",
+        "banner_image_url": str(get_setting(conn, "banner_image_url", "") or ""),
+        "banner_title": str(get_setting(conn, "banner_title", "Layanan Surat Mahasiswa FITK") or "Layanan Surat Mahasiswa FITK"),
+        "banner_subtitle": str(get_setting(conn, "banner_subtitle", "UIN Syarif Hidayatullah Jakarta") or "UIN Syarif Hidayatullah Jakarta"),
+        "maintenance_mode": "1" if m_mode == "1" else "0",
+        "maintenance_message": str(
+            get_setting(
+                conn,
+                "maintenance_message",
+                "Sistem sedang dalam pemeliharaan berkala untuk peningkatan layanan. Silakan coba kembali beberapa saat lagi.",
+            )
+            or "Sistem sedang dalam pemeliharaan berkala untuk peningkatan layanan. Silakan coba kembali beberapa saat lagi."
+        ),
+        "dev_access_valid": is_dev_key_valid(conn, dev_candidate),
+    }
+
+
 def build_masters_public(conn: sqlite3.Connection) -> Dict[str, Any]:
     prodi = [dict(r) for r in conn.execute("SELECT * FROM master_prodi WHERE status='Aktif' ORDER BY jenjang, nama_prodi")]
     kaprodi = [dict(r) for r in conn.execute("SELECT * FROM master_kaprodi WHERE status='Aktif' ORDER BY nama_kaprodi")]
@@ -924,9 +954,10 @@ class PersuratanHandler(BaseHTTPRequestHandler):
                 return
 
             if path == "/api/bootstrap":
+                dev_cand = qs.get("dev", [""])[0] or self.headers.get("X-Dev-Key", "")
                 res_boot = build_masters_public(conn)
                 res_boot["letters"] = build_active_letters(conn)
-                res_boot["settings"] = {"portal_base_url": get_portal_base_url(conn)}
+                res_boot["settings"] = get_public_site_settings(conn, dev_cand)
                 self._send_json(200, res_boot)
                 return
 
@@ -1152,6 +1183,7 @@ class PersuratanHandler(BaseHTTPRequestHandler):
                         .replace("{{BULAN_ANGKA}}", bul_2)
                         .replace("{{TAHUN}}", thn)
                     )
+                    dev_cand = qs.get("dev", [""])[0] or self.headers.get("X-Dev-Key", "")
                     self._send_json(200, {
                         "settings": {
                             "portal_base_url": get_portal_base_url(conn),
@@ -1160,6 +1192,8 @@ class PersuratanHandler(BaseHTTPRequestHandler):
                             "last_nomor_surat_resmi": last_resmi,
                             "nomor_surat_pattern_default": fmt_def,
                             "next_nomor_surat_preview": next_preview,
+                            **get_public_site_settings(conn, dev_cand),
+                            "maintenance_dev_key": get_setting(conn, "maintenance_dev_key", "fitk-dev-2026") or "fitk-dev-2026",
                         }
                     })
                     return
@@ -1290,6 +1324,7 @@ class PersuratanHandler(BaseHTTPRequestHandler):
     def _handle_write(self, method: str) -> None:
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
+        qs = urllib.parse.parse_qs(parsed.query)
         body = self._read_json_body() if method in ("POST", "PUT") else {}
         conn = get_conn()
         try:
@@ -1305,6 +1340,10 @@ class PersuratanHandler(BaseHTTPRequestHandler):
                 ).fetchone()
                 if not u:
                     self._send_json(401, {"error": "Email/NIM atau password salah."})
+                    return
+                dev_cand = qs.get("dev", [""])[0] or self.headers.get("X-Dev-Key", "") or body.get("dev_key", "")
+                if str(get_setting(conn, "maintenance_mode", "0")) == "1" and u["role_code"] != "SUPERADMIN" and not is_dev_key_valid(conn, dev_cand):
+                    self._send_json(503, {"error": "Website sedang dalam pemeliharaan (Maintenance). Saat ini hanya Administrator atau akses Dev Preview yang dapat masuk."})
                     return
                 if u["status"] == "PENDING":
                     self._send_json(403, {"error": "Akun Anda masih menunggu verifikasi oleh Superadmin atau Verifikator Tim Akademik."})
@@ -1331,6 +1370,10 @@ class PersuratanHandler(BaseHTTPRequestHandler):
                 return
 
             if path == "/api/auth/register":
+                dev_cand = qs.get("dev", [""])[0] or self.headers.get("X-Dev-Key", "") or body.get("dev_key", "")
+                if str(get_setting(conn, "maintenance_mode", "0")) == "1" and not is_dev_key_valid(conn, dev_cand):
+                    self._send_json(503, {"error": "Website sedang dalam pemeliharaan (Maintenance). Pendaftaran akun sementara ditutup."})
+                    return
                 nama = str(body.get("nama_lengkap", "")).strip().upper()
                 nim = str(body.get("nim_nip", "")).strip()
                 email = str(body.get("email", "")).strip().lower()
@@ -1676,6 +1719,10 @@ class PersuratanHandler(BaseHTTPRequestHandler):
                 if u["role_code"] in ("SUPERADMIN", "DOSEN"):
                     self._send_json(403, {"error": "Akun Admin dan Dosen tidak diperkenankan mengisi pengajuan surat."})
                     return
+                dev_cand = qs.get("dev", [""])[0] or self.headers.get("X-Dev-Key", "") or body.get("dev_key", "")
+                if str(get_setting(conn, "maintenance_mode", "0")) == "1" and not is_dev_key_valid(conn, dev_cand):
+                    self._send_json(503, {"error": "Website sedang dalam pemeliharaan (Maintenance). Pengajuan surat sementara ditutup."})
+                    return
                 letter_id = body.get("letter_id")
                 letter = conn.execute("SELECT * FROM letter_types WHERE id=? AND status='Aktif'", (letter_id,)).fetchone()
                 if not letter:
@@ -1937,6 +1984,29 @@ class PersuratanHandler(BaseHTTPRequestHandler):
                     if "nomor_surat_digits" in body and body["nomor_surat_digits"] != "":
                         d_cfg = max(0, min(8, int(body["nomor_surat_digits"] or 0)))
                         set_setting(conn, "nomor_surat_digits", str(d_cfg))
+                    if "banner_enabled" in body:
+                        be = "0" if (body["banner_enabled"] is False or str(body["banner_enabled"]) == "0") else "1"
+                        set_setting(conn, "banner_enabled", be)
+                    if "banner_image_url" in body:
+                        set_setting(conn, "banner_image_url", str(body.get("banner_image_url") or "").strip())
+                    if "banner_title" in body:
+                        set_setting(conn, "banner_title", str(body.get("banner_title") or "Layanan Surat Mahasiswa FITK").strip())
+                    if "banner_subtitle" in body:
+                        set_setting(conn, "banner_subtitle", str(body.get("banner_subtitle") or "UIN Syarif Hidayatullah Jakarta").strip())
+                    if "maintenance_mode" in body:
+                        mm = "1" if (body["maintenance_mode"] is True or str(body["maintenance_mode"]) == "1") else "0"
+                        set_setting(conn, "maintenance_mode", mm)
+                    if "maintenance_message" in body:
+                        set_setting(
+                            conn,
+                            "maintenance_message",
+                            str(
+                                body.get("maintenance_message")
+                                or "Sistem sedang dalam pemeliharaan berkala untuk peningkatan layanan. Silakan coba kembali beberapa saat lagi."
+                            ).strip(),
+                        )
+                    if "maintenance_dev_key" in body:
+                        set_setting(conn, "maintenance_dev_key", str(body.get("maintenance_dev_key") or "").strip() or "fitk-dev-2026")
                     log_audit(conn, u["email"], u["role_code"], "UPDATE_SETTINGS", "app_settings", json.dumps(body))
                     conn.commit()
                     cur_last = int(get_setting(conn, "nomor_induk_last", "227") or 227)
@@ -1950,6 +2020,7 @@ class PersuratanHandler(BaseHTTPRequestHandler):
                         .replace("{{TAHUN}}", thn)
                     )
                     last_row = conn.execute("SELECT nomor_surat_resmi FROM nomor_induk_surat ORDER BY id DESC LIMIT 1").fetchone()
+                    dev_cand = qs.get("dev", [""])[0] or self.headers.get("X-Dev-Key", "")
                     self._send_json(200, {
                         "message": "Pengaturan sistem berhasil disimpan.",
                         "settings": {
@@ -1959,8 +2030,31 @@ class PersuratanHandler(BaseHTTPRequestHandler):
                             "last_nomor_surat_resmi": last_row["nomor_surat_resmi"] if last_row else f"B-{cur_last}/F1/KM.01.3/IX/2026",
                             "nomor_surat_pattern_default": fmt_def,
                             "next_nomor_surat_preview": next_preview,
+                            **get_public_site_settings(conn, dev_cand),
+                            "maintenance_dev_key": get_setting(conn, "maintenance_dev_key", "fitk-dev-2026") or "fitk-dev-2026",
                         },
                     })
+                    return
+
+                if path == "/api/admin/upload-banner" and method == "POST":
+                    b64 = str(body.get("base64") or "")
+                    if not b64:
+                        self._send_json(400, {"error": "File gambar banner wajib dipilih."})
+                        return
+                    raw_name = str(body.get("name") or "banner_fitk.jpg")
+                    ext = raw_name.rsplit(".", 1)[-1].lower() if "." in raw_name else "jpg"
+                    if ext not in ("png", "jpg", "jpeg", "webp", "gif"):
+                        ext = "jpg"
+                    raw_b64 = b64.split(",", 1)[-1]
+                    os.makedirs(PUBLIC_IMG_DIR, exist_ok=True)
+                    fname = f"banner_custom_{int(time.time() * 1000)}.{ext}"
+                    with open(win_safe_path(os.path.join(PUBLIC_IMG_DIR, fname)), "wb") as bf:
+                        bf.write(base64.b64decode(raw_b64))
+                    banner_url = f"/images/{fname}"
+                    set_setting(conn, "banner_image_url", banner_url)
+                    log_audit(conn, u["email"], u["role_code"], "UPLOAD_BANNER", fname, banner_url)
+                    conn.commit()
+                    self._send_json(200, {"ok": True, "url": banner_url, "message": "Gambar banner berhasil diunggah & diaktifkan!"})
                     return
 
                 # 1. Users & Roles
@@ -2166,7 +2260,7 @@ class PersuratanHandler(BaseHTTPRequestHandler):
                         "bootstrap": {
                             **pub,
                             "letters": lets,
-                            "settings": {"portal_base_url": get_portal_base_url(conn)},
+                            "settings": get_public_site_settings(conn, qs.get("dev", [""])[0] or self.headers.get("X-Dev-Key", "")),
                         },
                     })
                     return

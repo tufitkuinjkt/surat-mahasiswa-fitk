@@ -606,6 +606,50 @@ def run_all_tests() -> dict:
         assert base64.b64decode(prev_res["preview"]["pdf_base64"]).startswith(b"%PDF-1.4")
         assert any(b.get("type") == "table" and b.get("name") == "Daftar Peserta" for b in prev_res["preview"]["blocks"])
 
+        # 12. Editable/Toggleable Hero Banner + Web Maintenance Mode with Dev Preview Key & Admin Access
+        cli.login("admin@fitk.uinjkt.ac.id", "admin123")
+        _, b_up = cli.request("POST", "/api/admin/upload-banner", {
+            "name": "banner_uji.png", "base64": png_1px_b64
+        }, 200)
+        assert b_up["ok"] is True and b_up["url"].startswith("/images/banner_custom_")
+
+        cli.request("PUT", "/api/admin/settings", {
+            "banner_enabled": "0",
+            "banner_title": "Banner Kustom FITK",
+            "maintenance_mode": "1",
+            "maintenance_message": "Sedang perbaikan sistem.",
+            "maintenance_dev_key": "rahasia-fitk-99",
+        }, 200)
+
+        # Public bootstrap MUST hide maintenance_dev_key and report dev_access_valid=False without dev param
+        _, boot_pub = cli.request("GET", "/api/bootstrap", expect_status=200)
+        assert boot_pub["settings"]["banner_enabled"] == "0"
+        assert boot_pub["settings"]["banner_image_url"] == b_up["url"]
+        assert boot_pub["settings"]["maintenance_mode"] == "1"
+        assert boot_pub["settings"]["dev_access_valid"] is False
+        assert "maintenance_dev_key" not in boot_pub["settings"]
+
+        # With valid ?dev= token, bootstrap grants dev_access_valid=True
+        _, boot_dev = cli.request("GET", "/api/bootstrap?dev=rahasia-fitk-99", expect_status=200)
+        assert boot_dev["settings"]["dev_access_valid"] is True
+
+        # Student login & registration blocked with 503 during maintenance without dev token, but SUPERADMIN allowed!
+        cli.request("POST", "/api/auth/login", {"email": "siti.rahma@mhs.uinjkt.ac.id", "password": "passwordBaru456"}, 503)
+        cli.request("POST", "/api/auth/register", {
+            "nama_lengkap": "user blocked", "nim_nip": "99999999", "email": "blk@uinjkt.ac.id", "password": "password123"
+        }, 503)
+        cli.login("admin@fitk.uinjkt.ac.id", "admin123")  # Admin login works even during maintenance!
+
+        # With matching dev_key, student login succeeds for live preview testing
+        _, dev_login = cli.request("POST", "/api/auth/login", {
+            "email": "siti.rahma@mhs.uinjkt.ac.id", "password": "passwordBaru456", "dev_key": "rahasia-fitk-99"
+        }, 200)
+        assert dev_login["user"]["role_code"] == "USER"
+
+        # Turn off maintenance and re-enable banner cleanly
+        cli.login("admin@fitk.uinjkt.ac.id", "admin123")
+        cli.request("PUT", "/api/admin/settings", {"banner_enabled": "1", "maintenance_mode": "0"}, 200)
+
         results["passed"].append("4000_student_capacity_dosen_role_backup_restore_reset_and_custom_db_crud")
         results["final_nomor_induk"] = 230
         return results
