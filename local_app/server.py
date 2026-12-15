@@ -1173,6 +1173,88 @@ class PersuratanHandler(BaseHTTPRequestHandler):
                     })
                     return
 
+                if path == "/api/admin/export-surat":
+                    start_date = qs.get("start_date", [""])[0].strip()
+                    end_date = qs.get("end_date", [""])[0].strip()
+                    filter_code = qs.get("letter_code", [""])[0].strip().upper()
+                    include_unissued = qs.get("include_unissued", ["0"])[0].strip() == "1"
+
+                    base_url = self._base_url().rstrip("/")
+                    induk_rows = [dict(r) for r in conn.execute("SELECT * FROM nomor_induk_surat ORDER BY nomor_urut ASC, id ASC")]
+                    subs_all = [dict(r) for r in conn.execute("SELECT * FROM submissions ORDER BY id ASC")]
+                    lts_all = [dict(r) for r in conn.execute("SELECT id, kode, nama_surat FROM letter_types")]
+
+                    sub_by_aj = {s["nomor_ajuan"]: s for s in subs_all}
+                    lt_by_id = {l["id"]: l for l in lts_all}
+                    lt_by_code = {str(l["kode"] or "").upper(): l for l in lts_all}
+
+                    seen_aj = set()
+                    export_rows: List[Dict[str, Any]] = []
+                    for n in induk_rows:
+                        seen_aj.add(n["nomor_ajuan"])
+                        s_match = sub_by_aj.get(n["nomor_ajuan"], {})
+                        dt_str = str(n.get("issued_at") or s_match.get("updated_at") or s_match.get("created_at") or "").strip()
+                        date_only = dt_str[:10] if re.match(r"^\d{4}-\d{2}-\d{2}", dt_str) else ""
+                        l_code = str(n.get("letter_code") or s_match.get("letter_code") or "").strip()
+                        if filter_code and filter_code != "ALL" and l_code.upper() != filter_code:
+                            continue
+                        if start_date and (not date_only or date_only < start_date):
+                            continue
+                        if end_date and (not date_only or date_only > end_date):
+                            continue
+
+                        lt_meta = lt_by_code.get(l_code.upper()) or lt_by_id.get(s_match.get("letter_id"), {})
+                        raw_rel = str(n.get("pdf_rel_path") or s_match.get("pdf_rel_path") or "").strip()
+                        if raw_rel.startswith("http"):
+                            pdf_link = raw_rel
+                        elif raw_rel:
+                            pdf_link = f"{base_url}/drive/{urllib.parse.quote(raw_rel)}"
+                        else:
+                            pdf_link = "-"
+                        export_rows.append({
+                            "nomor_urut": n.get("nomor_urut") if n.get("nomor_urut") not in (None, "") else "-",
+                            "nomor_surat_resmi": n.get("nomor_surat_resmi") or "-",
+                            "nomor_ajuan": n.get("nomor_ajuan") or "-",
+                            "letter_code": l_code or "-",
+                            "jenis_surat": n.get("jenis_surat") or lt_meta.get("nama_surat") or "-",
+                            "judul_surat": n.get("judul_surat") or f"{n.get('jenis_surat') or l_code} - {n.get('nama_pemohon') or ''}".strip(),
+                            "status": n.get("status") or s_match.get("status_surat") or "Surat Terbit",
+                            "pdf_url": pdf_link,
+                            "issued_at": dt_str,
+                            "date_only": date_only,
+                        })
+
+                    if include_unissued:
+                        for s in subs_all:
+                            if s["nomor_ajuan"] in seen_aj:
+                                continue
+                            dt_str = str(s.get("updated_at") or s.get("created_at") or "").strip()
+                            date_only = dt_str[:10] if re.match(r"^\d{4}-\d{2}-\d{2}", dt_str) else ""
+                            l_code = str(s.get("letter_code") or "").strip()
+                            if filter_code and filter_code != "ALL" and l_code.upper() != filter_code:
+                                continue
+                            if start_date and (not date_only or date_only < start_date):
+                                continue
+                            if end_date and (not date_only or date_only > end_date):
+                                continue
+                            lt_meta = lt_by_id.get(s.get("letter_id")) or lt_by_code.get(l_code.upper(), {})
+                            j_surat = lt_meta.get("nama_surat") or l_code or "-"
+                            export_rows.append({
+                                "nomor_urut": "-",
+                                "nomor_surat_resmi": s.get("nomor_surat_resmi") or "-",
+                                "nomor_ajuan": s.get("nomor_ajuan") or "-",
+                                "letter_code": l_code or "-",
+                                "jenis_surat": j_surat,
+                                "judul_surat": f"{j_surat} - {s.get('nama_pemohon') or ''}".strip(),
+                                "status": s.get("status_surat") or "-",
+                                "pdf_url": "-",
+                                "issued_at": dt_str,
+                                "date_only": date_only,
+                            })
+
+                    self._send_json(200, {"rows": export_rows, "total": len(export_rows)})
+                    return
+
                 if path == "/api/admin/settings":
                     raw_last = get_setting(conn, "nomor_induk_last", "")
                     last_induk = int(raw_last) if raw_last != "" else conn.execute("SELECT COALESCE(MAX(nomor_urut), 227) FROM nomor_induk_surat").fetchone()[0]

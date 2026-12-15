@@ -624,6 +624,19 @@ assert.ok(callApi("POST", "/api/auth/login", { email: "mhs.gas@uinjkt.ac.id", pa
 
 callApi("PUT", "/api/admin/settings", { banner_enabled: "1", maintenance_mode: "0" }, admTok);
 
+// 12. Excel Export Data Surat endpoint with date range & letter_code filters
+const expAllGas = callApi("GET", "/api/admin/export-surat", {}, admTok);
+assert.ok(expAllGas.total >= 2);
+const rGas0 = expAllGas.rows[0];
+for (const rk of ["nomor_urut", "nomor_surat_resmi", "nomor_ajuan", "letter_code", "jenis_surat", "judul_surat", "status", "pdf_url"]) {
+  assert.ok(rk in rGas0, `Missing key ${rk}`);
+}
+assert.ok(String(rGas0.pdf_url).includes("drive.google.com"));
+const expCodeGas = callApi("GET", "/api/admin/export-surat", {}, admTok, `letter_code=${encodeURIComponent(ltRes.id ? rGas0.letter_code : "UJI")}`);
+assert.ok(expCodeGas.total >= 2 && expCodeGas.rows.every((r) => r.letter_code === rGas0.letter_code));
+const expEmptyDate = callApi("GET", "/api/admin/export-surat", {}, admTok, "start_date=2099-01-01&end_date=2099-12-31");
+assert.equal(expEmptyDate.total, 0);
+
 console.log(JSON.stringify({
   gas_mock_status: "ALL_PASSED",
   prodi_imported: impRes.prodi,

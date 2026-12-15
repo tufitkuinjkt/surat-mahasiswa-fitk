@@ -652,6 +652,17 @@ def run_all_tests() -> dict:
         cli.login("admin@fitk.uinjkt.ac.id", "admin123")
         cli.request("PUT", "/api/admin/settings", {"banner_enabled": "1", "maintenance_mode": "0"}, 200)
 
+        # 13. Excel Export Data Surat endpoint filtered by letter_code & date range
+        _, exp_all = cli.request("GET", "/api/admin/export-surat", expect_status=200)
+        assert exp_all["total"] >= 4
+        r0 = exp_all["rows"][0]
+        for req_k in ("nomor_urut", "nomor_surat_resmi", "nomor_ajuan", "letter_code", "jenis_surat", "judul_surat", "status", "pdf_url"):
+            assert req_k in r0
+        _, exp_filtered = cli.request("GET", "/api/admin/export-surat?letter_code=SKAK-CUSTOM", expect_status=200)
+        assert exp_filtered["total"] >= 1 and all(r["letter_code"] == "SKAK-CUSTOM" for r in exp_filtered["rows"])
+        _, exp_empty = cli.request("GET", "/api/admin/export-surat?start_date=2099-01-01&end_date=2099-12-31", expect_status=200)
+        assert exp_empty["total"] == 0
+
         results["passed"].append("4000_student_capacity_dosen_role_backup_restore_reset_and_custom_db_crud")
         results["final_nomor_induk"] = 230
         return results

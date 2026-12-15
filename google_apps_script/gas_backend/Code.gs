@@ -979,6 +979,86 @@ function handleApiRequest_(method, path, query, body, token) {
       };
     }
 
+    if (path === "/api/admin/export-surat" && method === "GET") {
+      const startDate = String(query.start_date || "").trim();
+      const endDate = String(query.end_date || "").trim();
+      const filterCode = String(query.letter_code || "").trim().toUpperCase();
+      const includeUnissued = String(query.include_unissued || "0") === "1";
+
+      const indukList = sheetAll_(SHEETS.NOMOR_INDUK_SURAT).slice().sort((a, b) => Number(a.nomor_urut || 0) - Number(b.nomor_urut || 0));
+      const subs = sheetAll_(SHEETS.SUBMISSIONS);
+      const lts = sheetAll_(SHEETS.LETTER_TYPES);
+      const subByAjuan = {};
+      subs.forEach((s) => {
+        subByAjuan[s.nomor_ajuan] = s;
+      });
+      const ltById = {};
+      const ltByCode = {};
+      lts.forEach((l) => {
+        ltById[Number(l.id)] = l;
+        ltByCode[String(l.kode || "").toUpperCase()] = l;
+      });
+
+      const seenAjuan = {};
+      const exportRows = [];
+      indukList.forEach((n) => {
+        seenAjuan[n.nomor_ajuan] = true;
+        const sMatch = subByAjuan[n.nomor_ajuan] || {};
+        const dtStr = String(n.issued_at || sMatch.updated_at || sMatch.created_at || "").trim();
+        const dateOnly = /^\d{4}-\d{2}-\d{2}/.test(dtStr) ? dtStr.slice(0, 10) : "";
+        const lCode = String(n.letter_code || sMatch.letter_code || "").trim();
+        if (filterCode && filterCode !== "ALL" && lCode.toUpperCase() !== filterCode) return;
+        if (startDate && (!dateOnly || dateOnly < startDate)) return;
+        if (endDate && (!dateOnly || dateOnly > endDate)) return;
+
+        const ltMeta = ltByCode[lCode.toUpperCase()] || ltById[Number(sMatch.letter_id)] || {};
+        const pdfLink =
+          sMatch.pdf_drive_url ||
+          (String(n.pdf_rel_path || "").startsWith("http") ? n.pdf_rel_path : "") ||
+          "";
+        exportRows.push({
+          nomor_urut: n.nomor_urut !== undefined && n.nomor_urut !== "" ? n.nomor_urut : "-",
+          nomor_surat_resmi: n.nomor_surat_resmi || "-",
+          nomor_ajuan: n.nomor_ajuan || "-",
+          letter_code: lCode || "-",
+          jenis_surat: n.jenis_surat || ltMeta.nama_surat || "-",
+          judul_surat: n.judul_surat || `${n.jenis_surat || lCode} - ${n.nama_pemohon || ""}`.trim(),
+          status: n.status || sMatch.status_surat || "Surat Terbit",
+          pdf_url: pdfLink || "-",
+          issued_at: dtStr,
+          date_only: dateOnly,
+        });
+      });
+
+      if (includeUnissued) {
+        subs.forEach((s) => {
+          if (seenAjuan[s.nomor_ajuan]) return;
+          const dtStr = String(s.updated_at || s.created_at || "").trim();
+          const dateOnly = /^\d{4}-\d{2}-\d{2}/.test(dtStr) ? dtStr.slice(0, 10) : "";
+          const lCode = String(s.letter_code || "").trim();
+          if (filterCode && filterCode !== "ALL" && lCode.toUpperCase() !== filterCode) return;
+          if (startDate && (!dateOnly || dateOnly < startDate)) return;
+          if (endDate && (!dateOnly || dateOnly > endDate)) return;
+          const ltMeta = ltById[Number(s.letter_id)] || ltByCode[lCode.toUpperCase()] || {};
+          const jSurat = ltMeta.nama_surat || lCode || "-";
+          exportRows.push({
+            nomor_urut: "-",
+            nomor_surat_resmi: s.nomor_surat_resmi || "-",
+            nomor_ajuan: s.nomor_ajuan || "-",
+            letter_code: lCode || "-",
+            jenis_surat: jSurat,
+            judul_surat: `${jSurat} - ${s.nama_pemohon || ""}`.trim(),
+            status: s.status_surat || "-",
+            pdf_url: s.pdf_drive_url || "-",
+            issued_at: dtStr,
+            date_only: dateOnly,
+          });
+        });
+      }
+
+      return { status: 200, data: { rows: exportRows, total: exportRows.length } };
+    }
+
     if (path === "/api/admin/settings" && method === "GET") {
       const indukList = sheetAll_(SHEETS.NOMOR_INDUK_SURAT).slice().sort((a, b) => Number(b.id) - Number(a.id));
       const rawLast = getSetting_("nomor_induk_last", "");
